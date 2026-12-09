@@ -168,7 +168,7 @@ export function defaultAudioProps(stream = 0): AudioProps {
 export function defaultTextStyle(text = 'Title'): TextStyle {
   return {
     text,
-    font: 'Inter',
+    font: 'IBM Plex Sans',
     weight: 600,
     italic: false,
     size: 96,

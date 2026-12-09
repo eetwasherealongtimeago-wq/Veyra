@@ -63,7 +63,7 @@ export class ProjectStore {
    * Apply a named change. Throwing inside the recipe aborts the change entirely
    * (no partial edits). Returns false when nothing changed.
    */
-  apply(label: string, recipe: (draft: Draft<Project>) => void, opts: { gesture?: string } = {}): boolean {
+  apply(label: string, recipe: (draft: Draft<Project>) => void, opts: { gesture?: string; history?: boolean } = {}): boolean {
     const [next, patches, inverse] = produceWithPatches(this._state, (d) => {
       recipe(d);
     });
@@ -73,6 +73,12 @@ export class ProjectStore {
     if (isViewOnly) {
       this.viewDirty = true;
       this.emit({ label, kind: 'view', patches });
+      return true;
+    }
+    if (opts.history === false) {
+      // Background bookkeeping (e.g. a proxy finished): saved and journaled, not undoable.
+      this.viewDirty = true;
+      this.emit({ label, kind: 'apply', patches });
       return true;
     }
     const gesture = opts.gesture ?? this.openGesture ?? undefined;

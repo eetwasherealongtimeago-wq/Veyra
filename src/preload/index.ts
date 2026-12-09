@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { VeyraAPI } from '../shared/ipc';
 
 const MEDIA_SCHEME = 'veyra-media';
@@ -54,9 +54,11 @@ const api: VeyraAPI = {
     openWrite: (p) => inv('fs:openWrite', p),
     write: (h, d, pos) => inv('fs:write', h, d, pos),
     closeWrite: (h) => inv('fs:closeWrite', h),
+    rename: (a, b) => inv('fs:rename', a, b),
     cacheDir: (k) => inv('fs:cacheDir', k),
     findFile: (n, r, o) => inv('fs:findFile', n, r, o),
     mediaUrl: (p) => `${MEDIA_SCHEME}://file/${encodeURIComponent(p)}`,
+    pathForFile: (f) => webUtils.getPathForFile(f),
   },
   media: {
     probe: (p) => inv('media:probe', p),
@@ -67,6 +69,7 @@ const api: VeyraAPI = {
     pipeStart: (o) => inv('media:pipeStart', o),
     pipeWrite: (id, d) => inv('media:pipeWrite', id, d),
     pipeEnd: (id) => inv('media:pipeEnd', id),
+    decodeCheck: (o) => inv('media:decodeCheck', o),
   },
   project: {
     save: (o) => inv('project:save', o),

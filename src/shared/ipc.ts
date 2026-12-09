@@ -16,6 +16,7 @@ export interface AppInfo {
   userData: string;
   cacheDir: string;
   documents: string;
+  videos: string;
   isPackaged: boolean;
   /** true when the app was started with --smoke (used by automated tests) */
   smoke: boolean;
@@ -62,6 +63,8 @@ export interface ProbeStream {
   durationSec?: number;
   bitRate?: number;
   language?: string;
+  /** Variable frame rate detected (r_frame_rate and avg_frame_rate disagree). */
+  vfr?: boolean;
 }
 
 export interface ProbeResult {
@@ -257,9 +260,13 @@ export interface VeyraAPI {
     openWrite(path: string): Promise<number>;
     write(handle: number, data: Uint8Array, position: number): Promise<void>;
     closeWrite(handle: number): Promise<void>;
+    /** Move a file, replacing the destination. */
+    rename(from: string, to: string): Promise<void>;
     cacheDir(kind: 'thumbs' | 'peaks' | 'proxies' | 'analysis' | 'temp'): Promise<string>;
     findFile(name: string, roots: string[], opts?: { size?: number; maxDepth?: number }): Promise<string[]>;
     mediaUrl(path: string): string;
+    /** Absolute path of a File from a drag-and-drop or file input. */
+    pathForFile(file: File): string;
   };
   media: {
     probe(path: string): Promise<ProbeResult>;
@@ -271,6 +278,8 @@ export interface VeyraAPI {
     pipeStart(opts: { args: string[]; output: string; durationSec: number }): Promise<string>;
     pipeWrite(jobId: string, data: Uint8Array): Promise<void>;
     pipeEnd(jobId: string): Promise<{ ok: boolean; log: string }>;
+    /** Decode a whole file with FFmpeg; progress is reported on `jobId`. */
+    decodeCheck(opts: { path: string; durationSec: number; jobId: string }): Promise<{ ok: boolean; errors: string }>;
   };
   project: {
     save(opts: { path: string; json: string; kind?: VersionEntry['kind']; label?: string }): Promise<SaveResult>;

@@ -39,7 +39,7 @@ export class VideoReader {
     readonly track: InputVideoTrack,
     readonly duration: number,
   ) {
-    this.sink = new VideoSampleSink(track, { hardwareAcceleration: 'prefer-hardware' } as never);
+    this.sink = new VideoSampleSink(track, { hardwareAcceleration: 'no-preference' } as never);
   }
 
   /**
@@ -60,6 +60,15 @@ export class VideoReader {
     }
     // 3. Decide whether the running iterator will reach t soon, or we must seek.
     const lookahead = playing ? 1.0 : 0.25;
+    // A seek already on its way to (about) t: wait for it instead of restarting, or
+    // rapid polling (export, fast scrubbing) would restart forever and never decode.
+    if (this.seeking && this.iter) {
+      const target = this.pendingRestart ?? this.iterStart;
+      if (Math.abs(t - target) < 1e-6 || (t >= target && t - target < lookahead)) {
+        this.ensureFill();
+        return this.current;
+      }
+    }
     if (!this.iter || !cur || t < cur.start - 1e-6) {
       this.restart(t);
     } else if (this.queue.length) {

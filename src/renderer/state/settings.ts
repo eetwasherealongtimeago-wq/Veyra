@@ -1,0 +1,81 @@
+/** App preferences (stored by the main process in settings.json). */
+import { create } from 'zustand';
+
+export interface Settings {
+  autosave: boolean;
+  autosaveDelaySec: number;
+  reopenLastProject: boolean;
+  lastProjectPath: string | null;
+  scrubAudio: boolean;
+  previewQuality: 'auto' | 'full' | 'half' | 'quarter';
+  useProxies: boolean;
+  autoOptimize: boolean;
+  keymapPreset: 'veyra' | 'premiere' | 'resolve' | 'fcp';
+  customKeys: Record<string, string[]>;
+  uiScale: number;
+  timecodeDisplay: 'timecode' | 'frames' | 'seconds';
+  defaultStillSec: number;
+  defaultTransitionFrames: number;
+  updateChannel: 'stable' | 'beta';
+  checkUpdates: boolean;
+  deviceName: string;
+  syncFolder: string | null;
+  lanEnabled: boolean;
+  exportFolder: string | null;
+  confirmDelete: boolean;
+  layoutSizes: Record<string, number[]>;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  autosave: true,
+  autosaveDelaySec: 30,
+  reopenLastProject: true,
+  lastProjectPath: null,
+  scrubAudio: true,
+  previewQuality: 'auto',
+  useProxies: true,
+  autoOptimize: true,
+  keymapPreset: 'veyra',
+  customKeys: {},
+  uiScale: 1,
+  timecodeDisplay: 'timecode',
+  defaultStillSec: 5,
+  defaultTransitionFrames: 24,
+  updateChannel: 'stable',
+  checkUpdates: true,
+  deviceName: '',
+  syncFolder: null,
+  lanEnabled: false,
+  exportFolder: null,
+  confirmDelete: true,
+  layoutSizes: {},
+};
+
+interface SettingsState extends Settings {
+  loaded: boolean;
+}
+
+export const useSettings = create<SettingsState>()(() => ({ ...DEFAULT_SETTINGS, loaded: false }));
+export const settings = () => useSettings.getState();
+
+export async function loadSettings() {
+  const raw = await window.veyra.settings.get().catch(() => ({}));
+  useSettings.setState({ ...DEFAULT_SETTINGS, ...(raw as Partial<Settings>), loaded: true });
+}
+
+let pending: Partial<Settings> = {};
+let timer: ReturnType<typeof setTimeout> | null = null;
+/** Update preferences; persisted (debounced) to disk. */
+export function setSettings(patch: Partial<Settings>) {
+  useSettings.setState(patch);
+  pending = { ...pending, ...patch };
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(flushSettings, 300);
+}
+export async function flushSettings() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  const p = pending;
+  pending = {};
+  if (Object.keys(p).length) await window.veyra.settings.set(p as Record<string, unknown>).catch(() => {});
+}

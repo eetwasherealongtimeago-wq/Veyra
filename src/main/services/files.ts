@@ -1,7 +1,7 @@
 import { ipcMain, dialog, BrowserWindow } from 'electron';
 import { promises as fsp, createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, basename } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import type { DirEntry, FileStat } from '@shared/ipc';
 import { writeFileAtomic } from '../atomic';
 import { paths } from '../paths';
@@ -128,6 +128,7 @@ export function registerFileIpc(): void {
   });
   ipcMain.handle('fs:fingerprint', (_e, path: string) => fingerprint(path));
   ipcMain.handle('fs:openWrite', async (_e, path: string) => {
+    await fsp.mkdir(dirname(path), { recursive: true });
     const fh = await fsp.open(path, 'w');
     const id = nextHandle++;
     writers.set(id, fh);
@@ -145,6 +146,10 @@ export function registerFileIpc(): void {
       await fh.sync().catch(() => undefined);
       await fh.close();
     }
+  });
+  ipcMain.handle('fs:rename', async (_e, from: string, to: string) => {
+    await fsp.rm(to, { force: true });
+    await fsp.rename(from, to);
   });
   ipcMain.handle('fs:cacheDir', (_e, kind: string) => {
     if (!/^[a-z]+$/.test(kind)) throw new Error('bad cache kind');

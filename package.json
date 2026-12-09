@@ -31,6 +31,7 @@
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
     "@fontsource/ibm-plex-serif": "^5.3.1",
+    "@mediabunny/aac-encoder": "^1.66.6",
     "immer": "^11.2.14",
     "mediabunny": "^1.66.5",
     "react": "^19.3.1",

@@ -217,6 +217,15 @@ export function registerMediaIpc(): void {
       else job.proc.stdin.once('drain', () => resolve());
     });
   });
+  // Full decode of a finished export; any decoder error fails verification.
+  ipcMain.handle('media:decodeCheck', async (_e, opts: { path: string; durationSec: number; jobId: string }) => {
+    const job = runFfmpeg(['-v', 'error', '-i', opts.path, '-map', '0:v?', '-map', '0:a?', '-f', 'null', '-'], opts.path, opts.durationSec, opts.jobId);
+    job.proc.stdin.end();
+    const code: number = await new Promise((resolve) => job.proc.on('close', (c) => resolve(c ?? -1)));
+    jobs.delete(opts.jobId);
+    const errors = lastLines(job.log, 8);
+    return { ok: code === 0 && !errors.trim(), errors };
+  });
   ipcMain.handle('media:pipeEnd', async (_e, jobId: string) => {
     const job = jobs.get(jobId);
     if (!job) return { ok: false, log: 'unknown job' };
@@ -233,7 +242,7 @@ export function registerMediaIpc(): void {
 function lastLines(s: string, n = 12): string {
   return s
     .split('\n')
-    .filter((l) => l && !/^(frame|fps|stream_|bitrate|total_size|out_time|dup_frames|drop_frames|speed|progress)=/.test(l))
+    .filter((l) => l && !/^(frame|fps|stream_\S*|bitrate|total_size|out_time\w*|dup_frames|drop_frames|speed|progress)=/.test(l))
     .slice(-n)
     .join('\n');
 }

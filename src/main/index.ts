@@ -14,6 +14,9 @@ app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer,PlatformHEVCD
 app.commandLine.appendSwitch('enable-unsafe-webgpu');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('force-color-profile', 'srgb');
+// No background calls to Google component/update servers: Veyra makes no network requests you didn't ask for.
+app.commandLine.appendSwitch('disable-component-update');
+app.commandLine.appendSwitch('disable-background-networking');
 if (process.env.VEYRA_USER_DATA) app.setPath('userData', process.env.VEYRA_USER_DATA);
 
 registerSchemes();
@@ -57,6 +60,7 @@ function registerAppIpc() {
     userData: paths.userData,
     cacheDir: paths.cache(''),
     documents: app.getPath('documents'),
+    videos: (() => { try { return app.getPath('videos'); } catch { return app.getPath('documents'); } })(),
     isPackaged: app.isPackaged,
     smoke,
   }));

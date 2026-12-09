@@ -20,11 +20,11 @@ export function createMainWindow(): BrowserWindow {
     minWidth: 1100,
     minHeight: 680,
     show: false,
-    backgroundColor: '#141518',
+    backgroundColor: '#151515',
     title: 'Veyra',
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     trafficLightPosition: isMac ? { x: 12, y: 11 } : undefined,
-    titleBarOverlay: isMac ? undefined : { color: '#141518', symbolColor: '#b9bcc4', height: 34 },
+    titleBarOverlay: isMac ? undefined : { color: '#181818', symbolColor: '#a6a6a6', height: 34 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,

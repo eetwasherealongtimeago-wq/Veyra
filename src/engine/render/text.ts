@@ -14,7 +14,7 @@ export interface TextRender {
 const measureCanvas = new OffscreenCanvas(8, 8);
 
 function fontString(s: TextStyle, px: number) {
-  const family = /[,"']/.test(s.font) ? s.font : `"${s.font}", Inter, system-ui, sans-serif`;
+  const family = /[,"']/.test(s.font) ? s.font : `"${s.font}", "IBM Plex Sans", system-ui, sans-serif`;
   return `${s.italic ? 'italic ' : ''}${s.weight} ${px}px ${family}`;
 }
 
