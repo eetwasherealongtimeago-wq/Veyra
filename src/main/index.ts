@@ -1,0 +1,112 @@
+import { app, ipcMain, shell, session, BrowserWindow } from 'electron';
+import { join } from 'node:path';
+import { registerSchemes, handleProtocols, isolationHeaders } from './protocols';
+import { createMainWindow, mainWindow, registerWindowIpc } from './window';
+import { registerSettingsIpc } from './services/settings';
+import { registerFileIpc } from './services/files';
+import { paths } from './paths';
+import { log } from './log';
+
+const smoke = process.argv.includes('--smoke');
+
+// GPU / media flags: prefer hardware paths everywhere.
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer,PlatformHEVCDecoderSupport,Vulkan');
+app.commandLine.appendSwitch('enable-unsafe-webgpu');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('force-color-profile', 'srgb');
+if (process.env.VEYRA_USER_DATA) app.setPath('userData', process.env.VEYRA_USER_DATA);
+
+registerSchemes();
+
+if (!smoke && !process.env.VEYRA_ALLOW_MULTI && !app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
+const pendingOpen: string[] = [];
+function openFileFromOS(path: string) {
+  if (!/\.(veyra|veyrapack)$/i.test(path)) return;
+  if (mainWindow && !mainWindow.webContents.isLoading()) mainWindow.webContents.send('app:openFile', path);
+  else pendingOpen.push(path);
+}
+app.on('open-file', (e, path) => {
+  e.preventDefault();
+  openFileFromOS(path);
+});
+for (const arg of process.argv.slice(1)) if (/\.(veyra|veyrapack)$/i.test(arg)) pendingOpen.push(arg);
+app.on('second-instance', (_e, argv) => {
+  for (const arg of argv.slice(1)) openFileFromOS(arg);
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
+process.on('uncaughtException', (err) => log('error', 'uncaughtException', err));
+process.on('unhandledRejection', (err) => log('error', 'unhandledRejection', err));
+
+const ready = { at: 0 };
+
+function registerAppIpc() {
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    userData: paths.userData,
+    cacheDir: paths.cache(''),
+    documents: app.getPath('documents'),
+    isPackaged: app.isPackaged,
+    smoke,
+  }));
+  ipcMain.handle('app:openExternal', (_e, url: string) => {
+    if (/^(https?:|mailto:)/.test(url)) return shell.openExternal(url);
+  });
+  ipcMain.handle('app:showItemInFolder', (_e, path: string) => shell.showItemInFolder(path));
+  ipcMain.handle('app:relaunch', () => {
+    app.relaunch();
+    app.exit(0);
+  });
+  ipcMain.handle('app:quit', () => mainWindow?.close());
+  ipcMain.on('app:log', (_e, level: 'info' | 'warn' | 'error', message: string) => log(level, `[renderer] ${message}`));
+  ipcMain.on('app:ready', (e) => {
+    ready.at = Date.now();
+    for (const p of pendingOpen.splice(0)) e.sender.send('app:openFile', p);
+  });
+}
+
+app.whenReady().then(async () => {
+  const rendererDir = join(__dirname, '../renderer');
+  handleProtocols(rendererDir);
+
+  // Cross-origin isolation for the dev server too (SharedArrayBuffer, precise timers).
+  session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
+    const headers = { ...details.responseHeaders };
+    if (details.url.startsWith('http://localhost')) {
+      for (const [k, v] of Object.entries(isolationHeaders)) headers[k] = [v];
+    }
+    cb({ responseHeaders: headers });
+  });
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+    cb(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'media'].includes(permission));
+  });
+
+  registerAppIpc();
+  registerWindowIpc();
+  registerSettingsIpc();
+  registerFileIpc();
+  const services = await import('./services/registry');
+  await services.registerServices();
+
+  createMainWindow();
+  log('info', `Veyra ${app.getVersion()} started (${process.platform}/${process.arch}, electron ${process.versions.electron})`);
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});
