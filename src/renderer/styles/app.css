@@ -218,7 +218,11 @@
 .fx-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; margin-left: 2px; }
 .fx-body { padding: 4px 0; }
 .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 10px; margin: 0; padding: 8px 10px; font-size: var(--fs-s); }
+.kv > div { display: contents; }
 .kv dt { color: var(--text-3); }
+.kv-path { display: flex; align-items: flex-start; gap: 4px; }
+.kv-path .sel-text { flex: 1; min-width: 0; }
+.kv-path .ibtn { margin: -4px -4px 0 0; }
 .kv dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .sel-text { user-select: text; cursor: text; }
 
@@ -343,8 +347,9 @@
 .eq-error { margin: 0; white-space: pre-wrap; font: var(--fs-s) / 1.4 var(--font); user-select: text; max-height: 120px; overflow: auto; }
 
 /* ---------- dialogs and forms ---------- */
-.form { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 8px 14px; align-items: center; }
-.form > label { color: var(--text-2); }
+.form { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 8px 14px; align-items: start; }
+/* Labels line up with the first line of their control (controls are 24px tall). */
+.form > label { color: var(--text-2); line-height: 16px; padding: 4px 0; }
 .form > .form-help, .form > p, .form > .dlg-note { grid-column: 2; margin: -2px 0 4px; }
 .form-inline { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .form-help { color: var(--text-3); font-size: var(--fs-s); line-height: 1.5; margin: 4px 0 0; }
@@ -382,6 +387,12 @@
 .about { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .about p { margin: 0; }
 .avatar { border-radius: 50%; }
+.steps { margin: 0 0 8px; padding-left: 18px; color: var(--text-2); line-height: 1.6; }
+.steps a { color: var(--text); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.steps a:hover { text-decoration-color: currentColor; }
+.proj-row { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.proj-row .dlg-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-body a, .muted a { color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; }
 .share-body { display: flex; flex-direction: column; gap: 4px; }
 .share-body h3 { margin: 14px 0 6px; font-size: var(--fs); font-weight: 600; }
 .modal-x { margin-left: 4px; }

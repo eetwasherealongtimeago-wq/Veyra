@@ -8,9 +8,9 @@ import type { AppInfo, GitHubAccount, LanPeer, RecoveryCandidate, UpdateState, V
 import { useEditor, toast } from '../state/editor';
 import { act, store, useProject } from '../state/project';
 import { useSettings, setSettings, type Settings } from '../state/settings';
-import { recover, openProject, save } from '../services/session';
+import { recover, openProject, save, newProject } from '../services/session';
 import { autoRelink, relinkManually } from '../services/relink';
-import { exportPackage } from '../services/share';
+import { exportPackage, sendToPeer } from '../services/share';
 import { baseName, MEDIA_FILTERS, dirName } from '../services/media';
 import { COMMANDS, keysFor, keyLabel, setCustomKeys, eventKey } from '../services/commands';
 import { Modal, Button, Select, NumberField, Checkbox, Switch, Segmented, TextField, cx, Kbd } from '../ui/controls';
@@ -36,6 +36,8 @@ export function Dialogs() {
       return <SettingsDialog close={close} tab={d.tab} />;
     case 'share':
       return <ShareDialog close={close} />;
+    case 'projects':
+      return <ProjectsDialog close={close} />;
     case 'shortcuts':
       return <SettingsDialog close={close} tab="shortcuts" />;
     case 'about':
@@ -51,6 +53,111 @@ function ago(ms: number) {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return new Date(ms).toLocaleString();
+}
+
+interface ProjectRow {
+  path: string;
+  name: string;
+  when: number;
+  device?: string;
+  missing?: boolean;
+}
+
+function ProjectsDialog({ close }: { close: () => void }) {
+  const sync = useSettings((s) => s.syncFolder);
+  const current = useEditor((s) => s.projectPath);
+  const [recent, setRecent] = useState<ProjectRow[] | null>(null);
+  const [synced, setSynced] = useState<ProjectRow[] | null>(null);
+  useEffect(() => {
+    void window.veyra.project.recent().then((r) => setRecent(r.map((x) => ({ path: x.path, name: x.name, when: x.openedAt, missing: !x.exists }))));
+  }, []);
+  useEffect(() => {
+    if (!sync) return setSynced(null);
+    let alive = true;
+    void (async () => {
+      const rows: ProjectRow[] = [];
+      const visit = async (dir: string, depth: number) => {
+        const list = await window.veyra.fs.list(dir).catch(() => []);
+        for (const e of list) {
+          if (e.isDirectory && depth < 2) await visit(e.path, depth + 1);
+          else if (!e.isDirectory && e.name.toLowerCase().endsWith('.veyra')) {
+            const h = await window.veyra.project.peek(e.path).catch(() => null);
+            rows.push({ path: e.path, name: h?.name ?? e.name.replace(/\.veyra$/i, ''), when: h?.savedAt ?? e.mtimeMs, device: h?.device });
+          }
+        }
+      };
+      await visit(sync, 0);
+      if (alive) setSynced(rows.sort((a, b) => b.when - a.when));
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [sync]);
+  const open = (p: string) => {
+    close();
+    void openProject(p);
+  };
+  const list = (rows: ProjectRow[], removable: boolean) => (
+    <div className="dlg-list">
+      {rows.map((r) => (
+        <div key={r.path} className={cx('dlg-list-row', !r.missing && 'selectable', r.path === current && 'on')} onClick={() => !r.missing && open(r.path)} title={r.path}>
+          <Icon name="film" size={14} />
+          <span className="grow proj-row">
+            <span className={cx(r.missing && 'muted')}>{r.name}</span>
+            <span className="dlg-path">
+              <bdi>{dirName(r.path)}</bdi>
+            </span>
+          </span>
+          <span className="muted tnum">
+            {r.missing ? 'Not found' : `${r.device ? `${r.device}, ` : ''}${ago(r.when)}`}
+          </span>
+          {removable && r.missing && (
+            <Button
+              small
+              variant="ghost"
+              onClick={async (e) => {
+                e.stopPropagation();
+                await window.veyra.project.removeRecent(r.path);
+                setRecent((x) => x?.filter((y) => y.path !== r.path) ?? null);
+              }}
+            >
+              Remove
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <Modal title="Open project" onClose={close} width={640}>
+      <div className="share-body">
+        <h3>Recent</h3>
+        {recent == null ? <p className="muted">Loading…</p> : recent.length === 0 ? <p className="muted">Projects you open or save appear here.</p> : list(recent, true)}
+        <h3>In your synced folder</h3>
+        {!sync ? (
+          <p className="muted">
+            Choose a folder that iCloud Drive, Dropbox, OneDrive or another service syncs, and projects saved there on any of your devices appear here.{' '}
+            <a href="#" onClick={(e) => { e.preventDefault(); useEditor.setState({ dialog: { kind: 'settings', tab: 'sync' } }); }}>
+              Choose a folder
+            </a>
+          </p>
+        ) : synced == null ? (
+          <p className="muted">Reading {sync}…</p>
+        ) : synced.length === 0 ? (
+          <p className="muted">No projects in {sync} yet. Saving a new project puts it there.</p>
+        ) : (
+          list(synced, false)
+        )}
+      </div>
+      <div className="dlg-actions">
+        <Button variant="ghost" onClick={() => { close(); void newProject(); }}>
+          New project
+        </Button>
+        <span className="grow" />
+        <Button onClick={() => { close(); void openProject(); }}>Browse…</Button>
+      </div>
+    </Modal>
+  );
 }
 
 function RecoveryDialog({ candidates, close }: { candidates: RecoveryCandidate[]; close: () => void }) {
@@ -524,11 +631,6 @@ function ShortcutsTab() {
 
 function SyncTab() {
   const s = useSettings();
-  const [gh, setGh] = useState<GitHubAccount | null | undefined>(undefined);
-  const [code, setCode] = useState<DeviceCodeInfo | null>(null);
-  useEffect(() => {
-    void window.veyra.share.githubStatus().then(setGh).catch(() => setGh(null));
-  }, []);
   return (
     <div className="form">
       <label>Cloud folder</label>
@@ -550,7 +652,7 @@ function SyncTab() {
             </Button>
           )}
         </div>
-        <p className="form-help">Save projects into a folder your cloud drive syncs. Veyra writes atomically and records which device saved last, so a half-synced file is never opened as if it were complete. Media paths relative to the project relink themselves on the other device.</p>
+        <p className="form-help">New projects are saved here by default, and the folder's projects are listed in Open project. Saves are atomic and record which device saved last; if another device saved the same project while it was open here, Veyra asks which version to keep instead of overwriting. Media inside the project's folder relinks itself on the other device.</p>
       </div>
       <label>Local network</label>
       <div>
@@ -558,52 +660,113 @@ function SyncTab() {
         <p className="form-help">Sends project packages directly between computers on the same network. Nothing leaves your network, and every transfer must be accepted on the receiving device.</p>
       </div>
       <label>GitHub</label>
+      <GitHubAccountField />
+    </div>
+  );
+}
+
+function GitHubAccountField() {
+  const [gh, setGh] = useState<GitHubAccount | null | undefined>(undefined);
+  const [code, setCode] = useState<DeviceCodeInfo | null>(null);
+  const [opts, setOpts] = useState({ deviceFlow: false, secureStorage: true });
+  const oneClick = opts.deviceFlow;
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void window.veyra.share.githubStatus().then(setGh).catch(() => setGh(null));
+    void window.veyra.share.githubOptions().then(setOpts);
+  }, []);
+  const help = <p className="form-help">Optional. Projects you choose to upload are kept in a private repository named veyra-projects in your own account, with every upload in its history. There is no Veyra server, and media files stay on your devices.</p>;
+  if (gh === undefined) return <span className="muted">Checking…</span>;
+  if (gh)
+    return (
       <div>
-        {gh === undefined ? (
-          <span className="muted">Checking…</span>
-        ) : gh ? (
+        <div className="form-inline">
+          {gh.avatarUrl && <img src={gh.avatarUrl} width={20} height={20} alt="" className="avatar" />}
+          <span>Signed in as {gh.login}</span>
+          <Button small variant="ghost" onClick={async () => { await window.veyra.share.githubLogout(); setGh(null); }}>
+            Sign out
+          </Button>
+        </div>
+        {help}
+      </div>
+    );
+  if (code)
+    return (
+      <div>
+        <p className="dlg-p">
+          Enter <b className="code">{code.userCode}</b> at {code.verificationUri}
+        </p>
+        <div className="form-inline">
+          <Button small onClick={() => void window.veyra.app.openExternal(code.verificationUri)}>
+            Open GitHub
+          </Button>
+          <span className="muted">Waiting for approval…</span>
+        </div>
+      </div>
+    );
+  const signInWithToken = async () => {
+    setBusy(true);
+    try {
+      const acc = await window.veyra.share.githubTokenLogin(token);
+      setGh(acc);
+      setToken('');
+      toast(`Signed in as ${acc.login}`, 'ok');
+    } catch (e) {
+      toast(`GitHub sign-in failed: ${(e as Error).message}`, 'error');
+    }
+    setBusy(false);
+  };
+  return (
+    <div>
+      {oneClick && (
+        <Button
+          small
+          icon="user"
+          onClick={async () => {
+            try {
+              const info = await window.veyra.share.githubBeginLogin();
+              setCode(info);
+              void window.veyra.app.openExternal(info.verificationUri);
+              const acc = await window.veyra.share.githubCompleteLogin();
+              setGh(acc);
+              toast(`Signed in as ${acc.login}`, 'ok');
+            } catch (e) {
+              toast(`GitHub sign-in failed: ${(e as Error).message}`, 'error');
+            }
+            setCode(null);
+          }}
+        >
+          Sign in with GitHub
+        </Button>
+      )}
+      {!oneClick && (
+        <>
+          <ol className="steps">
+            <li>
+              <a href="#" onClick={(e) => { e.preventDefault(); void window.veyra.app.openExternal('https://github.com/new?name=veyra-projects&visibility=private'); }}>
+                Create a private repository
+              </a>{' '}
+              named veyra-projects.
+            </li>
+            <li>
+              <a href="#" onClick={(e) => { e.preventDefault(); void window.veyra.app.openExternal('https://github.com/settings/personal-access-tokens/new'); }}>
+                Create a fine-grained token
+              </a>{' '}
+              for only that repository, with Contents set to read and write.
+            </li>
+            <li>Paste the token here.</li>
+          </ol>
           <div className="form-inline">
-            {gh.avatarUrl && <img src={gh.avatarUrl} width={20} height={20} alt="" className="avatar" />}
-            <span>Signed in as {gh.login}</span>
-            <Button small variant="ghost" onClick={async () => { await window.veyra.share.githubLogout(); setGh(null); }}>
-              Sign out
+            <input className="field grow" type="password" autoComplete="off" spellCheck={false} placeholder="github_pat_…" value={token} onChange={(e) => setToken(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && token && void signInWithToken()} aria-label="GitHub token" />
+            <Button small disabled={!token || busy} onClick={() => void signInWithToken()}>
+              Sign in
             </Button>
           </div>
-        ) : code ? (
-          <div>
-            <p className="dlg-p">
-              Enter <b className="code">{code.userCode}</b> at {code.verificationUri}
-            </p>
-            <div className="form-inline">
-              <Button small onClick={() => void window.veyra.app.openExternal(code.verificationUri)}>
-                Open GitHub
-              </Button>
-              <span className="muted">Waiting for approval…</span>
-            </div>
-          </div>
-        ) : (
-          <Button
-            small
-            icon="user"
-            onClick={async () => {
-              try {
-                const info = await window.veyra.share.githubBeginLogin();
-                setCode(info);
-                const acc = await window.veyra.share.githubCompleteLogin();
-                setGh(acc);
-                setCode(null);
-                toast(`Signed in as ${acc.login}`, 'ok');
-              } catch (e) {
-                setCode(null);
-                toast(`GitHub sign-in failed: ${(e as Error).message}`, 'error');
-              }
-            }}
-          >
-            Sign in with GitHub
-          </Button>
-        )}
-        <p className="form-help">Optional. Projects you choose to sync are stored in a private repository in your own GitHub account; there is no Veyra server. Media files stay on your devices.</p>
-      </div>
+          <p className="form-help">{opts.secureStorage ? 'The token is encrypted with your system keychain and only ever sent to GitHub.' : 'No system keychain is available, so the token is stored in a file only your user account can read. It is only ever sent to GitHub.'}</p>
+        </>
+      )}
+      {help}
     </div>
   );
 }
@@ -729,16 +892,6 @@ function ShareDialog({ close }: { close: () => void }) {
       if (e.type === 'peers') setPeers(e.peers);
     });
   }, [lan]);
-  const sendTo = async (peer: LanPeer) => {
-    const out = await exportPackage(false);
-    if (!out) return;
-    try {
-      await window.veyra.share.lanSend(peer.id, out);
-      toast(`Sent to ${peer.name}`, 'ok');
-    } catch (e) {
-      toast(`Couldn't send: ${(e as Error).message}`, 'error');
-    }
-  };
   const path = useEditor((s) => s.projectPath);
   return (
     <Modal title="Share and transfer" onClose={close} width={560}>
@@ -765,7 +918,7 @@ function ShareDialog({ close }: { close: () => void }) {
               <Button onClick={() => setSettings({ lanEnabled: true })}>Turn on</Button>
             </>
           ) : peers.length === 0 ? (
-            <p className="dlg-p muted">Looking for Veyra on this network… The other computer needs local network sharing turned on in Settings.</p>
+            <p className="dlg-p muted">Looking for Veyra on this network. The other computer needs local network sharing turned on in Settings, Sync.</p>
           ) : (
             <div className="dlg-list">
               {peers.map((p) => (
@@ -774,8 +927,11 @@ function ShareDialog({ close }: { close: () => void }) {
                   <span className="grow">
                     {p.name} <span className="muted">{p.platform}</span>
                   </span>
-                  <Button small onClick={() => void sendTo(p)}>
+                  <Button small onClick={() => void sendToPeer(p, false)}>
                     Send project
+                  </Button>
+                  <Button small variant="ghost" onClick={() => void sendToPeer(p, true)}>
+                    With media
                   </Button>
                 </div>
               ))}

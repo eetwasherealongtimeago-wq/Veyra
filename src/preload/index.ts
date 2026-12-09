@@ -9,7 +9,11 @@ function on<T>(channel: string, cb: (payload: T) => void): () => void {
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
-const inv = ipcRenderer.invoke.bind(ipcRenderer);
+/** invoke() that rethrows main-process errors with their own message (without Electron's "Error invoking remote method" prefix). */
+const inv = (channel: string, ...args: unknown[]): Promise<any> =>
+  ipcRenderer.invoke(channel, ...args).catch((e: Error) => {
+    throw new Error(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, ''));
+  });
 
 const api: VeyraAPI = {
   app: {
@@ -74,6 +78,7 @@ const api: VeyraAPI = {
   project: {
     save: (o) => inv('project:save', o),
     load: (p) => inv('project:load', p),
+    peek: (p) => inv('project:peek', p),
     recent: () => inv('project:recent'),
     addRecent: (p, n) => inv('project:addRecent', p, n),
     removeRecent: (p) => inv('project:removeRecent', p),
@@ -102,6 +107,7 @@ const api: VeyraAPI = {
   share: {
     pack: (o) => inv('share:pack', o),
     unpack: (o) => inv('share:unpack', o),
+    inspect: (p) => inv('share:inspect', p),
     lanStart: (n) => inv('share:lanStart', n),
     lanStop: () => inv('share:lanStop'),
     lanPeers: () => inv('share:lanPeers'),
@@ -109,6 +115,8 @@ const api: VeyraAPI = {
     lanAccept: (id, a) => inv('share:lanAccept', id, a),
     onLanEvent: (cb) => on('share:lanEvent', cb),
     githubStatus: () => inv('share:githubStatus'),
+    githubOptions: () => inv('share:githubOptions'),
+    githubTokenLogin: (t) => inv('share:githubTokenLogin', t),
     githubBeginLogin: () => inv('share:githubBeginLogin'),
     githubCompleteLogin: () => inv('share:githubCompleteLogin'),
     githubLogout: () => inv('share:githubLogout'),

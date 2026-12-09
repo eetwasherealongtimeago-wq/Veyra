@@ -14,11 +14,13 @@ export interface ProjectFile {
   schema: number;
   app: string;
   savedAt: number;
+  /** Name of the device that saved the file (shown when another device's save conflicts) */
+  device?: string;
   project: Project;
 }
 
-export function serializeProject(project: Project, app = 'Veyra'): string {
-  const file: ProjectFile = { format: FILE_MAGIC, schema: SCHEMA_VERSION, app, savedAt: Date.now(), project };
+export function serializeProject(project: Project, app = 'Veyra', device?: string): string {
+  const file: ProjectFile = { format: FILE_MAGIC, schema: SCHEMA_VERSION, app, savedAt: Date.now(), ...(device ? { device } : {}), project };
   return JSON.stringify(file);
 }
 

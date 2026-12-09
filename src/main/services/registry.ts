@@ -4,4 +4,6 @@ export async function registerServices(): Promise<void> {
   registerMediaIpc();
   const { registerProjectIpc } = await import("./project");
   registerProjectIpc();
+  const { registerShareIpc } = await import("./share");
+  registerShareIpc();
 }

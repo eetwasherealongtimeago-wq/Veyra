@@ -43,6 +43,7 @@ export type Dialog =
   | { kind: 'relink' }
   | { kind: 'recovery'; candidates: RecoveryCandidate[] }
   | { kind: 'share' }
+  | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }
   | null;

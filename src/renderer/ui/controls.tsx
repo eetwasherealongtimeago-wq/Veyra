@@ -86,6 +86,8 @@ export function TextField({ value, onCommit, placeholder, className, autoFocus, 
         if (e.key === 'Enter') {
           (e.target as HTMLInputElement).blur();
         } else if (e.key === 'Escape') {
+          // First Escape reverts an edit; with nothing to revert it falls through (e.g. closes the dialog).
+          if (v !== value) e.preventDefault();
           setV(value);
           onEscape?.();
           requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
@@ -527,13 +529,30 @@ export function TooltipHost() {
 
 /* ---------------- dialog ---------------- */
 
+/** Open dialogs, innermost last: Escape closes the top one wherever focus is. */
+const modalStack: { close: () => void }[] = [];
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !modalStack.length) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  modalStack[modalStack.length - 1].close();
+});
+
 export function Modal({ title, onClose, children, footer, width = 520, className, closeOnBackdrop = true }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number | string; className?: string; closeOnBackdrop?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    const first = ref.current?.querySelector<HTMLElement>('[autofocus], input, select, button:not(.modal-x)');
+    // Focus a field only when the dialog asks for it; otherwise the dialog itself (no stray focus ring).
+    const first = ref.current?.querySelector<HTMLElement>('[autofocus]');
     (first ?? ref.current)?.focus();
-    return () => prev?.focus?.();
+    const entry = { close: () => closeRef.current() };
+    modalStack.push(entry);
+    return () => {
+      modalStack.splice(modalStack.indexOf(entry), 1);
+      prev?.focus?.();
+    };
   }, []);
   return createPortal(
     <div
@@ -549,12 +568,6 @@ export function Modal({ title, onClose, children, footer, width = 520, className
         aria-modal="true"
         tabIndex={-1}
         style={{ width }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            onClose();
-          }
-        }}
       >
         <header className="modal-head">
           <h2>{title}</h2>

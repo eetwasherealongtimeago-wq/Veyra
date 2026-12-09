@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { app, ipcMain, shell, session, BrowserWindow } from 'electron';
 import { join } from 'node:path';
 import { registerSchemes, handleProtocols, isolationHeaders } from './protocols';
@@ -62,6 +63,7 @@ function registerAppIpc() {
     documents: app.getPath('documents'),
     videos: (() => { try { return app.getPath('videos'); } catch { return app.getPath('documents'); } })(),
     isPackaged: app.isPackaged,
+    hostname: hostname(),
     smoke,
   }));
   ipcMain.handle('app:openExternal', (_e, url: string) => {

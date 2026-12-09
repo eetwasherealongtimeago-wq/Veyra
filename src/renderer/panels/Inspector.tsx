@@ -158,7 +158,6 @@ function ParamField({ seq, clip, ids, acc, label, min, max, step = 1, unit, def,
 }
 
 function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; primary: Clip }) {
-  const ids = clips.map((c) => c.id);
   const media = useProject((p) => (primary.mediaId ? p.media[primary.mediaId] : undefined));
   const isVideo = !!primary.video;
   const vIds = clips.filter((c) => c.video).map((c) => c.id);
@@ -484,11 +483,27 @@ function TransitionProps({ seq, tr }: { seq: Sequence; tr: Transition }) {
   );
 }
 
+/** ffprobe reports demuxer families ("mov,mp4,m4a,…"); show the format people know. */
+function containerLabel(container: string, path: string): string {
+  const ext = path.split('.').pop()?.toLowerCase() ?? '';
+  const byExt: Record<string, string> = { mov: 'QuickTime', mp4: 'MPEG-4', m4v: 'MPEG-4', m4a: 'MPEG-4 audio', '3gp': '3GPP', mxf: 'MXF', mkv: 'Matroska', webm: 'WebM', avi: 'AVI', mts: 'AVCHD', m2ts: 'AVCHD', ts: 'MPEG transport stream', wav: 'WAVE', aif: 'AIFF', aiff: 'AIFF', mp3: 'MP3', flac: 'FLAC', ogg: 'Ogg', png: 'PNG', jpg: 'JPEG', jpeg: 'JPEG', tif: 'TIFF', tiff: 'TIFF', exr: 'OpenEXR', dpx: 'DPX', gif: 'GIF', webp: 'WebP', heic: 'HEIF' };
+  return byExt[ext] ?? container.split(',')[0].toUpperCase();
+}
+
 function MediaInfo({ m }: { m: MediaItem }) {
+  const folder = m.path.replace(/[\\/][^\\/]*$/, '');
   const rows: [string, ReactNode][] = [
-    ['File', <span className="sel-text" key="p">{m.path}</span>],
+    [
+      'Folder',
+      <span className="kv-path" key="p">
+        <span className="sel-text" title={m.path}>
+          <bdi>{folder}</bdi>
+        </span>
+        <IconButton icon="folder" tip="Show in folder" onClick={() => void window.veyra.app.showItemInFolder(m.path)} />
+      </span>,
+    ],
     ['Type', m.kind === 'video' ? 'Video' : m.kind === 'audio' ? 'Audio' : 'Still image'],
-    ['Container', m.container],
+    ['Format', containerLabel(m.container, m.path)],
   ];
   if (m.kind !== 'image') rows.push(['Duration', formatDuration(m.duration)]);
   if (m.video) {

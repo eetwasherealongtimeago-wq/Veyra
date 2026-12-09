@@ -12,6 +12,8 @@ const alias = {
 export default defineConfig({
   main: {
     resolve: { alias },
+    // Optional OAuth app client id for one-click GitHub sign-in (set as a CI variable for releases).
+    define: { __VEYRA_GITHUB_CLIENT_ID__: JSON.stringify(process.env.VEYRA_GITHUB_CLIENT_ID ?? '') },
     build: {
       outDir: 'out/main',
       rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts') } },

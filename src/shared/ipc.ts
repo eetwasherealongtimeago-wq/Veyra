@@ -18,6 +18,8 @@ export interface AppInfo {
   documents: string;
   videos: string;
   isPackaged: boolean;
+  /** This computer's name; the default name shown to other devices */
+  hostname: string;
   /** true when the app was started with --smoke (used by automated tests) */
   smoke: boolean;
 }
@@ -93,6 +95,10 @@ export interface SaveResult {
   path: string;
   bytes: number;
   savedAt: number;
+  /** sha256 of what is now on disk */
+  sha256: string;
+  /** Set (and nothing written) when the file changed on disk since it was read, e.g. saved on another device. */
+  conflict?: { device: string | null; savedAt: number | null };
 }
 
 export interface VersionEntry {
@@ -189,6 +195,13 @@ export interface LanOffer {
   receivedPath?: string;
 }
 
+export type LanEvent =
+  | { type: 'peers'; peers: LanPeer[] }
+  | { type: 'offer'; offer: LanOffer }
+  | { type: 'offerClosed'; offerId: string; reason: string }
+  | { type: 'received'; offer: LanOffer }
+  | { type: 'progress'; offerId: string; progress: number };
+
 export interface GitHubAccount {
   login: string;
   name: string | null;
@@ -282,8 +295,10 @@ export interface VeyraAPI {
     decodeCheck(opts: { path: string; durationSec: number; jobId: string }): Promise<{ ok: boolean; errors: string }>;
   };
   project: {
-    save(opts: { path: string; json: string; kind?: VersionEntry['kind']; label?: string }): Promise<SaveResult>;
+    save(opts: { path: string; json: string; kind?: VersionEntry['kind']; label?: string; expect?: string | null }): Promise<SaveResult>;
     load(path: string): Promise<string>;
+    /** Header of a project file (who saved it, when, its name) without reading the whole file; null if not a project. */
+    peek(path: string): Promise<{ device?: string; savedAt?: number; name?: string } | null>;
     recent(): Promise<RecentProject[]>;
     addRecent(path: string, name: string): Promise<void>;
     removeRecent(path: string): Promise<void>;
@@ -310,15 +325,19 @@ export interface VeyraAPI {
     onState(cb: (s: UpdateState) => void): () => void;
   };
   share: {
-    pack(opts: { projectJson: string; projectName: string; output: string; media: { id: string; path: string }[]; includeMedia: boolean }): Promise<string>;
-    unpack(opts: { packagePath: string; destination: string }): Promise<{ projectPath: string }>;
+    pack(opts: { projectJson: string; projectName: string; output: string; media: { id: string; path: string }[]; includeMedia: boolean; jobId?: string }): Promise<string>;
+    unpack(opts: { packagePath: string; destination: string; jobId?: string }): Promise<{ projectPath: string }>;
+    inspect(packagePath: string): Promise<{ projectName: string; files: { path: string; bytes: number }[]; media: { id: string; path: string }[] }>;
     lanStart(name: string): Promise<{ port: number; id: string }>;
     lanStop(): Promise<void>;
     lanPeers(): Promise<LanPeer[]>;
     lanSend(peerId: string, filePath: string): Promise<void>;
     lanAccept(offerId: string, accept: boolean): Promise<string | null>;
-    onLanEvent(cb: (e: { type: 'peers'; peers: LanPeer[] } | { type: 'offer'; offer: LanOffer } | { type: 'received'; offer: LanOffer } | { type: 'progress'; offerId: string; progress: number }) => void): () => void;
+    onLanEvent(cb: (e: LanEvent) => void): () => void;
     githubStatus(): Promise<GitHubAccount | null>;
+    /** deviceFlow: one-click sign-in is configured; secureStorage: the token is encrypted by the system keychain */
+    githubOptions(): Promise<{ deviceFlow: boolean; secureStorage: boolean }>;
+    githubTokenLogin(token: string): Promise<GitHubAccount>;
     githubBeginLogin(): Promise<DeviceCodeInfo>;
     githubCompleteLogin(): Promise<GitHubAccount>;
     githubLogout(): Promise<void>;

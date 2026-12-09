@@ -15,12 +15,25 @@ import { checkMedia } from './relink';
 
 export const PROJECT_EXT = 'veyra';
 const FILTERS = [{ name: 'Veyra project', extensions: [PROJECT_EXT] }];
+const OPEN_FILTERS = [{ name: 'Veyra project or package', extensions: [PROJECT_EXT, 'veyrapack'] }];
 
 let journalOpen = false;
 let journalQueue: string[] = [];
 let journalTimer: ReturnType<typeof setTimeout> | null = null;
 let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 let saving: Promise<boolean> | null = null;
+/** sha256 of the project file as this device last read or wrote it (detects saves from other devices). */
+let diskHash: string | null = null;
+let conflictNotified = false;
+let hostName = '';
+
+export async function sha256Hex(text: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The name other devices see for this one. */
+export const thisDevice = () => settings().deviceName.trim() || hostName || 'this computer';
 
 function updateTitle() {
   const p = store.state;
@@ -60,6 +73,7 @@ function scheduleAutosave() {
 }
 
 export function initSession() {
+  void window.veyra.app.info().then((i) => (hostName = i.hostname));
   store.onPatches = (patches: Patch[], ev) => {
     if (ev.kind === 'replace') return;
     journalQueue.push(JSON.stringify({ k: ev.kind, l: ev.label, p: patches }));
@@ -112,7 +126,9 @@ export async function requestQuit() {
   window.veyra.app.confirmQuit();
 }
 
-function adopt(project: Project, path: string | null, opts: { dirty?: boolean } = {}) {
+function adopt(project: Project, path: string | null, opts: { dirty?: boolean; hash?: string | null } = {}) {
+  diskHash = opts.hash ?? null;
+  conflictNotified = false;
   store.replace(project, 'Open');
   useEditor.setState({ projectPath: path, selection: [], mediaSelection: [], selectedTransition: null, playhead: 0, saveState: opts.dirty ? 'unsaved' : 'saved', lastSavedAt: null, inspectorMediaId: null });
   if (!opts.dirty) store.markSaved();
@@ -132,13 +148,14 @@ function adopt(project: Project, path: string | null, opts: { dirty?: boolean } 
 export async function newProject(name = 'Untitled Project') {
   if (!(await confirmDiscard('creating a new project'))) return;
   await closeJournal();
+  diskHash = null;
   const p = createProject(name);
   adopt(p, null);
 }
 
 export async function openProject(path?: string) {
   if (!path) {
-    const [picked] = await window.veyra.dialog.openFiles({ title: 'Open project', filters: FILTERS });
+    const [picked] = await window.veyra.dialog.openFiles({ title: 'Open project', filters: OPEN_FILTERS });
     if (!picked) return;
     path = picked;
   }
@@ -159,7 +176,7 @@ export async function openProject(path?: string) {
   try {
     const { project, repairs: warnings } = parseProject(text);
     await closeJournal();
-    adopt(project, path);
+    adopt(project, path, { hash: await sha256Hex(text) });
     if (warnings.length) toast(`Opened with repairs: ${warnings[0]}${warnings.length > 1 ? ` (+${warnings.length - 1} more)` : ''}`, 'warn');
   } catch (e) {
     const msg = e instanceof ProjectFormatError ? e.message : `The file couldn't be read (${(e as Error).message})`;
@@ -171,12 +188,14 @@ export async function openProject(path?: string) {
   }
 }
 
-export async function save(opts: { auto?: boolean; as?: boolean } = {}): Promise<boolean> {
+export async function save(opts: { auto?: boolean; as?: boolean; force?: boolean } = {}): Promise<boolean> {
   if (saving) await saving;
   let path = editor().projectPath;
   if (!path || opts.as) {
     if (opts.auto) return false;
-    const def = path ?? `${store.state.name.replace(/[\\/:*?"<>|]/g, '_')}.${PROJECT_EXT}`;
+    const file = `${store.state.name.replace(/[\\/:*?"<>|]/g, '_')}.${PROJECT_EXT}`;
+    const sync = settings().syncFolder;
+    const def = path ?? (sync ? `${sync}/${file}` : file);
     const picked = await window.veyra.dialog.saveFile({ title: opts.as ? 'Save project as' : 'Save project', defaultPath: def, filters: FILTERS });
     if (!picked) return false;
     path = picked.endsWith(`.${PROJECT_EXT}`) ? picked : `${picked}.${PROJECT_EXT}`;
@@ -193,8 +212,16 @@ export async function save(opts: { auto?: boolean; as?: boolean } = {}): Promise
     try {
       // Store media paths relative to the project too, so moved folders relink themselves.
       const proj = withRelativePaths(snapshot, dirName(target));
-      const json = serializeProject(proj);
-      await window.veyra.project.save({ path: target, json, kind: opts.auto ? 'autosave' : 'save' });
+      const json = serializeProject(proj, 'Veyra', thisDevice());
+      const sameFile = target === editor().projectPath && !opts.force;
+      const res = await window.veyra.project.save({ path: target, json, kind: opts.auto ? 'autosave' : 'save', ...(sameFile ? { expect: diskHash } : {}) });
+      if (res.conflict) {
+        useEditor.setState({ saveState: 'unsaved' });
+        void resolveConflict(target, res.conflict, !!opts.auto);
+        return false;
+      }
+      diskHash = res.sha256;
+      conflictNotified = false;
       if (store.state === snapshot) store.markSaved();
       const wasNew = editor().projectPath !== target;
       useEditor.setState({ projectPath: target, saveState: store.isDirty() ? 'unsaved' : opts.auto ? 'autosaved' : 'saved', lastSavedAt: Date.now() });
@@ -215,6 +242,40 @@ export async function save(opts: { auto?: boolean; as?: boolean } = {}): Promise
     return await saving;
   } finally {
     saving = null;
+  }
+}
+
+/**
+ * The project file changed on disk since this device read it: another computer saved it
+ * through a synced folder. Never overwrite silently; every choice keeps both versions.
+ */
+async function resolveConflict(path: string, c: { device: string | null; savedAt: number | null }, auto: boolean) {
+  const who = c.device && c.device !== thisDevice() ? c.device : 'another device';
+  const when = c.savedAt ? ` at ${new Date(c.savedAt).toLocaleString()}` : '';
+  if (auto) {
+    if (!conflictNotified) toast(`“${store.state.name}” was saved on ${who}${when}. Autosave is paused until you choose which version to keep.`, 'warn', { label: 'Choose…', run: () => void save() });
+    conflictNotified = true;
+    return;
+  }
+  const choice = await window.veyra.dialog.message({
+    type: 'warning',
+    message: `“${store.state.name}” was changed on ${who}${when}.`,
+    detail: 'It was saved there after you opened it here, probably through your synced folder. Whichever you choose, the other version is kept in version history.',
+    buttons: ['Keep mine', 'Open theirs', 'Save mine as a copy…', 'Cancel'],
+    defaultId: 0,
+    cancelId: 3,
+  });
+  if (choice === 0) {
+    const theirs = await window.veyra.project.load(path).catch(() => null);
+    if (theirs) await window.veyra.project.snapshot({ projectId: store.state.id, json: theirs, kind: 'import', label: `Saved on ${who}` }).catch(() => {});
+    await save({ force: true });
+  } else if (choice === 1) {
+    await window.veyra.project.snapshot({ projectId: store.state.id, json: serializeProject(store.state), kind: 'pre-restore', label: `Before opening the version from ${who}` }).catch(() => {});
+    store.markSaved();
+    useEditor.setState({ projectPath: null });
+    await openProject(path);
+  } else if (choice === 2) {
+    await save({ as: true });
   }
 }
 
@@ -245,7 +306,8 @@ export async function recover(c: RecoveryCandidate): Promise<boolean> {
       }
     }
     // Keep the journal until the recovered project is saved again.
-    adopt(project, c.projectPath, { dirty: true });
+    const onDisk = c.projectPath ? await window.veyra.project.load(c.projectPath).catch(() => null) : null;
+    adopt(project, c.projectPath, { dirty: true, hash: onDisk === null ? null : await sha256Hex(onDisk) });
     toast(`Recovered “${project.name}” with ${applied} change${applied === 1 ? '' : 's'} since the last save. Save to keep them.`, 'ok');
     return true;
   } catch (e) {

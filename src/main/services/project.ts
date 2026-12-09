@@ -216,7 +216,23 @@ async function removeRecent(path: string) {
   await writeFileAtomic(paths.recentFile, JSON.stringify(list, null, 1));
 }
 
-export async function saveProject(o: { path: string; json: string; kind?: VersionEntry['kind']; label?: string }): Promise<SaveResult> {
+/** Reads who saved a project file last from its header, without parsing the whole file. */
+function headerOf(text: string): { device?: string; savedAt?: number } {
+  const head = text.slice(0, 600);
+  const device = /"device":"((?:[^"\\]|\\.){0,200})"/.exec(head)?.[1];
+  const savedAt = Number(/"savedAt":(\d+)/.exec(head)?.[1]) || undefined;
+  return { device: device ? JSON.parse(`"${device}"`) : undefined, savedAt };
+}
+
+export async function saveProject(o: { path: string; json: string; kind?: VersionEntry['kind']; label?: string; expect?: string | null }): Promise<SaveResult> {
+  // Cloud-folder sync: refuse to overwrite a file another device changed since this one read it.
+  if (o.expect !== undefined) {
+    const current = await fsp.readFile(o.path, 'utf8').catch(() => null);
+    if (current !== null && createHash('sha256').update(current).digest('hex') !== o.expect) {
+      const h = headerOf(current);
+      return { path: o.path, bytes: 0, savedAt: 0, sha256: '', conflict: { device: h.device ?? null, savedAt: h.savedAt ?? null } };
+    }
+  }
   const bytes = await writeFileAtomic(o.path, o.json);
   // Verify what hit the disk parses, so a bad write is caught while the good copy is still in memory.
   const back = await fsp.readFile(o.path, 'utf8');
@@ -226,12 +242,25 @@ export async function saveProject(o: { path: string; json: string; kind?: Versio
   } catch (err) {
     log('warn', 'version snapshot failed', err);
   }
-  return { path: o.path, bytes, savedAt: Date.now() };
+  return { path: o.path, bytes, savedAt: Date.now(), sha256: createHash('sha256').update(back).digest('hex') };
 }
 
 export function registerProjectIpc(): void {
   ipcMain.handle('project:save', (_e, o) => saveProject(o));
   ipcMain.handle('project:load', (_e, path: string) => fsp.readFile(path, 'utf8'));
+  ipcMain.handle('project:peek', async (_e, path: string) => {
+    const fh = await fsp.open(path, 'r');
+    try {
+      const buf = Buffer.alloc(2048);
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+      const head = buf.subarray(0, bytesRead).toString('utf8');
+      if (!head.includes('"format":"veyra-project"')) return null;
+      const name = /"project":\{[^{}]*?"name":"((?:[^"\\]|\\.){0,300})"/.exec(head)?.[1];
+      return { ...headerOf(head), name: name ? (JSON.parse(`"${name}"`) as string) : undefined };
+    } finally {
+      await fh.close();
+    }
+  });
   ipcMain.handle('project:recent', () => recent());
   ipcMain.handle('project:addRecent', (_e, path: string, name: string) => addRecent(path, name));
   ipcMain.handle('project:removeRecent', (_e, path: string) => removeRecent(path));

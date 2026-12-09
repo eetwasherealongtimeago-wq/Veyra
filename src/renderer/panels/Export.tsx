@@ -1,4 +1,5 @@
 /** Deliver page: export settings with live preflight, and the render queue. */
+import { fmtBytes } from '../services/share';
 import { useEffect, useMemo, useState } from 'react';
 import { FLICKS, formatTimecode, rateLabel, rateToFloat } from '@core/time';
 import { getProject, useProject } from '../state/project';
@@ -13,11 +14,6 @@ const LAST_PRESET = 'veyra.export.preset';
 /** Approximate bits per pixel per frame for size estimates of intraframe codecs. */
 const INTRA_BPP: Partial<Record<PresetId, number>> = { 'prores-hq': 3.54, prores: 2.37, 'dnxhr-hq': 3.54 };
 
-function fmtBytes(n: number): string {
-  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(n < 100 * 1024 ** 2 ? 1 : 0)} MB`;
-  return `${(n / 1024 ** 3).toFixed(2)} GB`;
-}
 
 function fmtEta(sec: number | null): string {
   if (sec == null || !Number.isFinite(sec)) return '';
