@@ -46,10 +46,17 @@ export async function sha256File(path: string): Promise<string> {
 }
 
 /** Breadth-first search for a file by name (used by media relinking). */
-export async function findFile(name: string, roots: string[], opts: { size?: number; maxDepth?: number } = {}): Promise<string[]> {
+/**
+ * Find files under `roots` (breadth-first, bounded). Matches the file name, or with
+ * `sameExtension` any file with the same extension and exact size (for renamed files;
+ * callers confirm candidates by fingerprint).
+ */
+export async function findFile(name: string, roots: string[], opts: { size?: number; maxDepth?: number; sameExtension?: boolean } = {}): Promise<string[]> {
   const maxDepth = opts.maxDepth ?? 6;
   const found: string[] = [];
   const lower = name.toLowerCase();
+  const ext = /\.[^.]+$/.exec(lower)?.[0] ?? '';
+  const byExt = !!opts.sameExtension && opts.size !== undefined && !!ext;
   const seen = new Set<string>();
   let queue: { dir: string; depth: number }[] = roots.map((dir) => ({ dir, depth: 0 }));
   let visited = 0;
@@ -70,7 +77,7 @@ export async function findFile(name: string, roots: string[], opts: { size?: num
         const full = join(dir, e.name);
         if (e.isDirectory()) {
           if (depth < maxDepth) next.push({ dir: full, depth: depth + 1 });
-        } else if (e.name.toLowerCase() === lower) {
+        } else if (byExt ? e.name.toLowerCase().endsWith(ext) : e.name.toLowerCase() === lower) {
           if (opts.size !== undefined) {
             try {
               const s = await fsp.stat(full);

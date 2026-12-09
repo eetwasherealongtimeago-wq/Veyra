@@ -263,7 +263,7 @@ export interface VeyraAPI {
     /** Move a file, replacing the destination. */
     rename(from: string, to: string): Promise<void>;
     cacheDir(kind: 'thumbs' | 'peaks' | 'proxies' | 'analysis' | 'temp'): Promise<string>;
-    findFile(name: string, roots: string[], opts?: { size?: number; maxDepth?: number }): Promise<string[]>;
+    findFile(name: string, roots: string[], opts?: { size?: number; maxDepth?: number; sameExtension?: boolean }): Promise<string[]>;
     mediaUrl(path: string): string;
     /** Absolute path of a File from a drag-and-drop or file input. */
     pathForFile(file: File): string;

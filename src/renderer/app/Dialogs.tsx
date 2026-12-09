@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { SequenceSettings } from '@core/model';
 import { RATES, rateLabel, type Rational } from '@core/time';
 import { defaultSequenceSettings } from '@core/factory';
-import { parseProject } from '@core/serialize';
+import { parseProject, serializeProject } from '@core/serialize';
 import type { AppInfo, GitHubAccount, LanPeer, RecoveryCandidate, UpdateState, VersionEntry, DeviceCodeInfo } from '@shared/ipc';
 import { useEditor, toast } from '../state/editor';
 import { act, store, useProject } from '../state/project';
@@ -260,10 +260,20 @@ function HistoryDialog({ close, projectId, projectPath }: { close: () => void; p
     const json = await window.veyra.project.readVersion(pid, sel);
     const { project } = parseProject(json);
     // keep a copy of what we're replacing
-    if (pid === store.state.id) await window.veyra.project.snapshot({ projectId: pid, json: JSON.stringify({ format: 'veyra-project', schema: store.state.schema, app: 'Veyra', savedAt: Date.now(), project: store.state }), kind: 'pre-restore', label: 'Before restoring an earlier version' });
-    store.replace(project, 'Restore version');
-    useEditor.setState({ projectPath: projectPath ?? useEditor.getState().projectPath, saveState: 'unsaved' });
-    store.apply('Restored version', (p) => void (p.view.restoredAt = Date.now() as never));
+    if (pid === store.state.id) await window.veyra.project.snapshot({ projectId: pid, json: serializeProject(store.state), kind: 'pre-restore', label: 'Before restoring an earlier version' });
+    if (pid === store.state.id) {
+      // An ordinary edit, so Undo takes you straight back. View state (zoom, scroll) stays.
+      act('Restore earlier version', (d) => {
+        const draft = d as unknown as Record<string, unknown>;
+        const src = project as unknown as Record<string, unknown>;
+        for (const k of Object.keys(draft)) if (k !== 'view' && !(k in src)) delete draft[k];
+        for (const [k, v] of Object.entries(src)) if (k !== 'view') draft[k] = v;
+      });
+    } else {
+      store.replace(project, 'Restore version');
+      useEditor.setState({ projectPath: projectPath ?? useEditor.getState().projectPath });
+    }
+    useEditor.setState({ saveState: 'unsaved' });
     toast('Earlier version restored. Save to keep it as the current version.', 'ok', { label: 'Save', run: () => void save() });
     close();
   };
@@ -278,7 +288,7 @@ function HistoryDialog({ close, projectId, projectPath }: { close: () => void; p
           <Button
             variant="ghost"
             onClick={async () => {
-              await window.veyra.project.snapshot({ projectId: pid, json: JSON.stringify({ format: 'veyra-project', schema: store.state.schema, app: 'Veyra', savedAt: Date.now(), project: store.state }), kind: 'manual', label: 'Manual snapshot' });
+              await window.veyra.project.snapshot({ projectId: pid, json: serializeProject(store.state), kind: 'manual', label: 'Manual snapshot' });
               setVersions(await window.veyra.project.versions(pid).then((v) => v.sort((a, b) => b.savedAt - a.savedAt)));
               toast('Snapshot saved', 'ok');
             }}

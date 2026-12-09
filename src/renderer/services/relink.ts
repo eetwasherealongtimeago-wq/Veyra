@@ -62,6 +62,8 @@ export async function autoRelink(ids: string[], roots: string[], onProgress?: (d
     const name = baseName(m.path);
     let hits = await window.veyra.fs.findFile(name, roots, { size: m.size }).catch(() => [] as string[]);
     if (!hits.length) hits = await window.veyra.fs.findFile(name, roots).catch(() => [] as string[]);
+    // renamed: same extension and exact size, then the fingerprint decides
+    if (!hits.length) hits = await window.veyra.fs.findFile(name, roots, { size: m.size, sameExtension: true }).catch(() => [] as string[]);
     for (const h of hits.slice(0, 12)) {
       if ((await window.veyra.fs.fingerprint(h).catch(() => '')) === m.fingerprint) {
         relinked.push({ id, path: h });
