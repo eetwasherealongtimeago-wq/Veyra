@@ -33,6 +33,16 @@ export function compile(gl: GL, vert: string, frag: string, name = 'program'): P
   gl.bindAttribLocation(prog, 0, 'a_pos');
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(`Link failed (${name}): ${gl.getProgramInfoLog(prog)}`);
+  // Give every sampler its own default unit. Samplers default to unit 0, and a draw
+  // where a 2D and a 3D sampler share a unit is rejected (INVALID_OPERATION), leaving
+  // the target untouched. Explicit binds still override these.
+  gl.useProgram(prog);
+  const samplerTypes = new Set<number>([gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY, gl.INT_SAMPLER_2D, gl.UNSIGNED_INT_SAMPLER_2D]);
+  let unit = 8;
+  for (let i = 0, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) as number; i < n; i++) {
+    const info = gl.getActiveUniform(prog, i);
+    if (info && samplerTypes.has(info.type)) gl.uniform1i(gl.getUniformLocation(prog, info.name), unit++);
+  }
   const uniforms = new Map<string, WebGLUniformLocation | null>();
   return {
     prog,

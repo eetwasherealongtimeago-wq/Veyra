@@ -12,20 +12,24 @@ import { baseName } from '../services/media';
 import { Button, Checkbox, IconButton, NumberField, Segmented, Select, Slider, cx, contextMenu } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 
-/** The clip being graded: the selected video clip, else the top clip under the playhead. */
+/**
+ * The clip being graded is the one you are looking at: a selected clip under the
+ * playhead, else the top visible clip under the playhead, else a selected video clip.
+ */
 function useGradeClip(seq: Sequence | null): Clip | null {
   const sel = useEditor((s) => s.selection);
   const playhead = useEditor((s) => s.playhead);
   if (!seq) return null;
-  const picked = sel.map((id) => seq.clips[id]).find((c) => c?.video);
-  if (picked) return picked;
+  const selected = sel.map((id) => seq.clips[id]).filter((c): c is Clip => !!c?.video);
+  const underPlayhead = selected.find((c) => c.start <= playhead && playhead < c.start + c.duration);
+  if (underPlayhead) return underPlayhead;
   for (let i = seq.videoTracks.length - 1; i >= 0; i--) {
     const t = seq.videoTracks[i];
     if (t.muted) continue;
     const c = clipsAt(seq, playhead, [t.id]).find((x) => x.video && x.enabled);
     if (c) return c;
   }
-  return null;
+  return selected[0] ?? null;
 }
 
 let gradeClipboard: GradeNode[] | null = null;
@@ -60,7 +64,9 @@ export function ColorPanel() {
       (s) => {
         const g = s.clips[clip.id]?.video?.grade;
         if (!g) return;
-        let n = node ? g.nodes.find((x) => x.id === node.id) : undefined;
+        // Resolve against the live document: during a drag this closure can be stale,
+        // and a node created by the first event must be reused by the next ones.
+        let n = (node ? g.nodes.find((x) => x.id === node.id) : undefined) ?? g.nodes[0];
         if (!n) {
           const fresh = defaultGradeNode('Node 1');
           g.nodes.push(fresh);

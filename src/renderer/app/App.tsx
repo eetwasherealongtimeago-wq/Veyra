@@ -74,7 +74,7 @@ function useSizes(key: string, def: number[]): [number[], (s: number[]) => void]
 }
 
 function Workspace({ layout }: { layout: Layout }) {
-  const [rows, setRows] = useSizes(`${layout}:rows`, layout === 'audio' ? [0.42, 0.58] : layout === 'color' ? [0.5, 0.3, 0.2] : [0.55, 0.45]);
+  const [rows, setRows] = useSizes(`${layout}:rows`, layout === 'audio' ? [0.42, 0.58] : layout === 'color' ? [0.46, 0.38, 0.16] : [0.55, 0.45]);
   const [top, setTop] = useSizes(`${layout}:top`, layout === 'edit' ? [0.22, 0.27, 0.31, 0.2] : layout === 'color' ? [0.62, 0.38] : layout === 'audio' ? [0.4, 0.6] : [0.3, 0.42, 0.28]);
   const [bottom, setBottom] = useSizes(`${layout}:bottom`, [0.94, 0.06]);
   const timelineRow = (
