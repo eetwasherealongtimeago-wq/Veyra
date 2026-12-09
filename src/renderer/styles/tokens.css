@@ -1,0 +1,60 @@
+/*
+ * Veyra design tokens.
+ * Greys are true neutrals (R=G=B): the interface must never tint the picture a
+ * colorist is judging. Colour appears only where it carries meaning.
+ */
+:root {
+  --gap: #151515;
+  --panel: #1f1f1f;
+  --panel-2: #242424;
+  --header: #262626;
+  --field: #2b2b2b;
+  --field-hover: #323232;
+  --hover: #2f2f2f;
+  --active: #3a3a3a;
+  --line: #333333;
+  --line-soft: #2a2a2a;
+  --line-strong: #454545;
+  --viewer: #0e0e0e;
+
+  --text: #e6e6e6;
+  --text-2: #a6a6a6;
+  --text-3: #707070;
+  --text-inverse: #141414;
+
+  /* the one accent: time indicator, in/out, focus, brand */
+  --rose: #f2558e;
+  --rose-dim: rgba(242, 85, 142, 0.22);
+  --rose-line: rgba(242, 85, 142, 0.55);
+  --select: #f2f2f2;
+
+  --ok: #4cc38a;
+  --warn: #e8a53a;
+  --error: #ec5b56;
+  --info: #6fa8ff;
+
+  /* clip / label colours (muted so a timeline full of them stays calm) */
+  --clip-video: #3d6688;
+  --clip-audio: #357556;
+  --clip-title: #6f5896;
+  --clip-color: #565656;
+  --clip-adjust: #7d6c35;
+  --clip-nested: #8a5a3a;
+
+  --font: 'IBM Plex Sans Condensed', 'IBM Plex Sans', system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+  --fs-xs: 10.5px;
+  --fs-s: 11.5px;
+  --fs: 12.5px;
+  --fs-m: 13.5px;
+  --fs-l: 16px;
+  --fs-xl: 21px;
+
+  --row: 24px;
+  --row-s: 20px;
+  --radius: 3px;
+  --title-h: 34px;
+  --tab-h: 28px;
+  --status-h: 22px;
+  --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
