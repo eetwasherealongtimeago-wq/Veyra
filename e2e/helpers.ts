@@ -1,7 +1,8 @@
 /** Shared helpers for end-to-end tests: launch Veyra with a throwaway profile, generated media, stubbed dialogs. */
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -126,4 +127,36 @@ export async function toastWith(v: Veyra, text: string, timeout = 30_000): Promi
 
 export function probe(file: string): { streams: { codec_type: string; codec_name: string; nb_read_frames?: string; width?: number; color_space?: string; color_transfer?: string; color_primaries?: string; color_range?: string }[]; format: { duration: string } } {
   return JSON.parse(execFileSync(FFPROBE, ['-v', 'error', '-count_frames', '-print_format', 'json', '-show_streams', '-show_format', file]).toString());
+}
+
+/** Downloads (once, into the AI test cache) are pinned and checked like the app's models. */
+export const AI_CACHE = process.env.VEYRA_E2E_MODELS || join(tmpdir(), 'veyra-e2e-models');
+
+/**
+ * Speech for AI tests: an 11 s public-domain excerpt of John F. Kennedy's inaugural address,
+ * from a pinned Hugging Face dataset revision, plus a copy with pink noise under it and two
+ * seconds of noise alone first. Returns both paths.
+ */
+export async function speechSample(): Promise<{ clean: string; noisy: string }> {
+  const dir = join(AI_CACHE, 'test-media');
+  const clean = join(dir, 'jfk.wav');
+  const noisy = join(dir, 'jfk-noisy.wav');
+  mkdirSync(dir, { recursive: true });
+  if (!existsSync(clean)) {
+    const res = await fetch('https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/542437c29cc5273cfd29e25c77696f2b349badd7/jfk.wav');
+    const buf = Buffer.from(await res.arrayBuffer());
+    const sum = createHash('sha256').update(buf).digest('hex');
+    if (sum !== 'aa81c2552465568567e670f3823117e633900d16bd6202346a72f3c8464c74c8') throw new Error(`jfk.wav checksum mismatch (${res.status})`);
+    writeFileSync(clean, buf);
+  }
+  if (!existsSync(noisy)) {
+    execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-i', clean, '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.06:duration=14:sample_rate=48000:seed=3', '-filter_complex', '[0:a]aresample=48000,adelay=2000|2000,apad=whole_dur=14[s];[s][1:a]amix=inputs=2:normalize=0[m]', '-map', '[m]', '-ac', '2', '-c:a', 'pcm_s16le', noisy]);
+  }
+  return { clean, noisy };
+}
+
+/** RMS level in dBFS of a time range of an audio file. */
+export function rmsDb(file: string, from: number, to: number): number {
+  const r = spawnSync(FFMPEG, ['-hide_banner', '-i', file, '-af', `atrim=${from}:${to},astats=measure_perchannel=none`, '-f', 'null', '-'], { encoding: 'utf8' });
+  return Number(/RMS level dB: (-?[\d.]+|-inf)/.exec(r.stderr)?.[1] ?? NaN);
 }

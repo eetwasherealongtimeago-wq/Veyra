@@ -9,14 +9,21 @@ import { dbToGain, evalParam } from '@core/params';
 import { FLICKS, type Time } from '@core/time';
 import { clipEnd, transitionRange } from '@core/timeline';
 import processorsUrl from './processors.ts?worker&url';
+import rnnoiseUrl from '@jitsi/rnnoise-wasm/dist/rnnoise.wasm?url';
 import { CHUNK_SEC, getChunk, peekChunk } from './decoder';
 
 const workletReady = new WeakMap<BaseAudioContext, Promise<boolean>>();
+/** RNNoise for the voice denoiser (112 KB, ships with the app), loaded with the worklets. */
+let rnnoiseWasm: ArrayBuffer | null = null;
+let rnnoiseLoad: Promise<void> | null = null;
 export function ensureWorklets(ctx: BaseAudioContext): Promise<boolean> {
   let p = workletReady.get(ctx);
   if (!p) {
-    p = ctx.audioWorklet
-      .addModule(processorsUrl)
+    rnnoiseLoad ??= fetch(rnnoiseUrl)
+      .then((r) => r.arrayBuffer())
+      .then((b) => void (rnnoiseWasm = b))
+      .catch((err) => console.warn('voice denoiser unavailable', err));
+    p = Promise.all([ctx.audioWorklet.addModule(processorsUrl), rnnoiseLoad])
       .then(() => true)
       .catch((err) => {
         console.warn('audio worklets unavailable', err);
@@ -165,6 +172,23 @@ export function buildChain(ctx: BaseAudioContext, effects: Effect[], hasWorklets
             node.parameters.get('freq')!.value = num(e, 'freq', 6500);
             node.parameters.get('amount')!.value = num(e, 'amount', 6);
           }
+        };
+        set(fx);
+        updaters.push(set);
+        last.connect(node);
+        nodes.push(node);
+        last = node;
+        break;
+      }
+      case 'denoise': {
+        if (!hasWorklets || !rnnoiseWasm) {
+          updaters.push(() => undefined);
+          break;
+        }
+        const node = new AudioWorkletNode(ctx, 'veyra-denoise', { outputChannelCount: [2], processorOptions: { wasm: rnnoiseWasm } });
+        const set = (e: Effect) => {
+          node.parameters.get('amount')!.value = num(e, 'amount', 100);
+          node.parameters.get('gate')!.value = num(e, 'gate', 0);
         };
         set(fx);
         updaters.push(set);

@@ -225,6 +225,22 @@ export function markIn(which = editor().activeViewer) {
     });
   }
 }
+/** Set In and Out together (for example from words selected in a transcript). */
+export function markInOutAt(which: 'source' | 'program', a: Time, b: Time) {
+  if (which === 'program')
+    actSeq('Mark in and out', (s) => {
+      s.inPoint = a;
+      s.outPoint = b;
+    });
+  else {
+    const id = editor().source.mediaId;
+    if (id)
+      act('Mark source in and out', (p) => {
+        p.media[id].inPoint = a;
+        p.media[id].outPoint = b;
+      });
+  }
+}
 export function markOut(which = editor().activeViewer) {
   const tr = which === 'program' ? program : source;
   const t = tr.t + tr.frameDur();

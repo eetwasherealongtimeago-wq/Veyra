@@ -10,6 +10,7 @@ import { program, source, activeTransport } from './transport';
 import { newProject, openProject, closeProject, save, revealProject } from './session';
 import { importMedia, MEDIA_FILTERS } from './media';
 import * as P from './photo';
+import { createCaptions, exportCaptions, transcribeMedia } from './transcribe';
 import type { MenuItemSpec } from '@shared/ipc';
 
 export interface Command {
@@ -101,6 +102,20 @@ export const COMMANDS: Command[] = [
   { id: 'seq.addVideo', label: 'Add video track', group: 'Sequence', run: () => E.addTrack('video'), enabled: hasSeq },
   { id: 'seq.addAudio', label: 'Add audio track', group: 'Sequence', run: () => E.addTrack('audio'), enabled: hasSeq },
   { id: 'seq.settings', label: 'Sequence settings…', group: 'Sequence', run: () => { const id = store.state.activeSequenceId; if (id) useEditor.setState({ dialog: { kind: 'sequenceSettings', sequenceId: id } }); }, enabled: hasSeq },
+  { id: 'seq.captions', label: 'Create captions from transcripts', group: 'Sequence', run: createCaptions, enabled: hasSeq },
+  { id: 'seq.exportCaptions', label: 'Export captions…', group: 'Sequence', run: () => void exportCaptions(), enabled: hasSeq },
+  {
+    id: 'media.transcribe',
+    label: 'Transcribe source clip',
+    group: 'Clip',
+    run: () => {
+      const id = editor().source.mediaId;
+      if (!id) return;
+      useEditor.setState({ layout: 'edit', leftTab: 'transcript' });
+      void transcribeMedia(id, settings().transcribeModel, settings().transcribeLanguage);
+    },
+    enabled: () => !!editor().source.mediaId,
+  },
   // Marks
   { id: 'mark.in', label: 'Mark in', group: 'Mark', keys: ['I'], run: () => E.markIn() },
   { id: 'mark.out', label: 'Mark out', group: 'Mark', keys: ['O'], run: () => E.markOut() },
@@ -330,8 +345,8 @@ export const menusFor = (mode: Mode = currentMode()): Menu[] => (mode === 'photo
 export const MENUS: Menu[] = [
   { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'file.import', 'file.importFolder', 'file.relink', '-', 'file.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
   { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInsert', 'edit.delete', 'edit.rippleDelete', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.split', 'edit.splitAll', 'edit.rippleStart', 'edit.rippleEnd', 'edit.link', 'edit.enable'] },
-  { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'mark.matchFrame'] },
-  { label: 'Sequence', items: ['seq.new', 'seq.settings', '-', 'seq.addVideo', 'seq.addAudio', '-', 'mark.in', 'mark.out', 'mark.clip', 'mark.clear', 'mark.marker', '-', 'tl.snap', 'tl.linked', 'tl.zoomIn', 'tl.zoomOut', 'tl.zoomFit'] },
+  { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'media.transcribe', '-', 'mark.matchFrame'] },
+  { label: 'Sequence', items: ['seq.new', 'seq.settings', '-', 'seq.addVideo', 'seq.addAudio', '-', 'seq.captions', 'seq.exportCaptions', '-', 'mark.in', 'mark.out', 'mark.clip', 'mark.clear', 'mark.marker', '-', 'tl.snap', 'tl.linked', 'tl.zoomIn', 'tl.zoomOut', 'tl.zoomFit'] },
   { label: 'Playback', items: ['play.toggle', 'play.forward', 'play.reverse', 'play.stop', '-', 'play.prevFrame', 'play.nextFrame', 'play.prevEdit', 'play.nextEdit', 'play.start', 'play.end', '-', 'play.loop', 'play.inOut'] },
   { label: 'View', items: ['layout.edit', 'layout.color', 'layout.audio', 'layout.deliver', '-', 'view.scopes', 'view.palette', 'view.fullscreen'] },
   { label: 'Help', items: ['view.shortcuts', 'app.checkUpdates', 'app.about'] },

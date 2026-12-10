@@ -16,6 +16,7 @@ import { Dialogs } from './Dialogs';
 import { CommandPalette } from './CommandPalette';
 import { Home } from './Home';
 import { LayersPanel } from '../panels/Layers';
+import { TranscriptPanel } from '../panels/Transcript';
 import logo from '../assets/logo.svg';
 
 const ColorPanel = lazy(() => import('../panels/Color').then((m) => ({ default: m.ColorPanel })));
@@ -94,6 +95,26 @@ function PhotoWorkspace() {
   );
 }
 
+/** Media and Transcript share the left panel of the Edit layout. */
+function LeftPanel() {
+  const tab = useEditor((s) => s.leftTab);
+  const tabs = (
+    <div className="panel-tabs" role="tablist">
+      {(
+        [
+          ['media', 'Media'],
+          ['transcript', 'Transcript'],
+        ] as const
+      ).map(([id, label]) => (
+        <button key={id} type="button" role="tab" aria-selected={tab === id} className={cx(tab === id && 'on')} onClick={() => useEditor.setState({ leftTab: id })}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+  return tab === 'transcript' ? <TranscriptPanel tabs={tabs} /> : <MediaPool tabs={tabs} />;
+}
+
 function Workspace({ layout }: { layout: Layout }) {
   const [rows, setRows] = useSizes(`${layout}:rows`, layout === 'audio' ? [0.42, 0.58] : layout === 'color' ? [0.46, 0.38, 0.16] : [0.55, 0.45]);
   const [top, setTop] = useSizes(`${layout}:top`, layout === 'edit' ? [0.22, 0.27, 0.31, 0.2] : layout === 'color' ? [0.62, 0.38] : layout === 'audio' ? [0.4, 0.6] : [0.6, 0.4]);
@@ -153,7 +174,7 @@ function Workspace({ layout }: { layout: Layout }) {
   return (
     <Split dir="col" sizes={rows} onSizes={setRows}>
       <Split dir="row" sizes={top} onSizes={setTop} min={160}>
-        <MediaPool />
+        <LeftPanel />
         <Viewer id="source" />
         <Viewer id="program" />
         <Inspector />

@@ -29,6 +29,9 @@ export interface Settings {
   aiDevice: 'auto' | 'gpu' | 'cpu';
   /** Minutes of AI inactivity before loaded models are freed (0 keeps them loaded). */
   aiUnloadMin: number;
+  transcribeModel: 'whisper-base' | 'whisper-small' | 'whisper-turbo';
+  /** Spoken language for transcription, or 'auto' to detect it. */
+  transcribeLanguage: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -56,6 +59,8 @@ export const DEFAULT_SETTINGS: Settings = {
   layoutSizes: {},
   aiDevice: 'auto',
   aiUnloadMin: 3,
+  transcribeModel: 'whisper-base',
+  transcribeLanguage: 'auto',
 };
 
 interface SettingsState extends Settings {

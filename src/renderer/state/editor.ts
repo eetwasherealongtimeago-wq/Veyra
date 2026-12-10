@@ -53,6 +53,8 @@ export type Dialog =
 
 interface EditorState {
   layout: Layout;
+  /** Tab shown in the Edit layout's left panel. */
+  leftTab: 'media' | 'transcript';
   tool: Tool;
   snapping: boolean;
   linkedSelection: boolean;
@@ -82,6 +84,7 @@ interface EditorState {
 
 export const useEditor = create<EditorState>()((set) => ({
   layout: 'edit',
+  leftTab: 'media',
   tool: 'select',
   snapping: true,
   linkedSelection: true,

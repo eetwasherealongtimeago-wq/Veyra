@@ -34,6 +34,7 @@
     "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
     "@fontsource/ibm-plex-serif": "^5.3.1",
     "@huggingface/transformers": "^4.3.2",
+    "@jitsi/rnnoise-wasm": "^0.2.1",
     "@mediabunny/aac-encoder": "^1.66.6",
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",

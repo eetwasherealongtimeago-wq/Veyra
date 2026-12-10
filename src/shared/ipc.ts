@@ -292,7 +292,7 @@ export interface VeyraAPI {
   media: {
     probe(path: string): Promise<ProbeResult>;
     ffmpeg(): Promise<FfmpegCapabilities>;
-    transcode(opts: { input: string; output: string; preset: 'proxy' | 'optimized' | 'audio-wav' | 'still'; startSec?: number; durationSec?: number }): Promise<string>;
+    transcode(opts: { input: string; output: string; preset: 'proxy' | 'optimized' | 'audio-wav' | 'still' | 'speech'; startSec?: number; durationSec?: number }): Promise<string>;
     cancelJob(jobId: string): Promise<void>;
     onJobProgress(cb: (p: JobProgress) => void): () => void;
     /** Pipe raw frames into ffmpeg for pro-codec export. */

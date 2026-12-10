@@ -142,6 +142,8 @@ const PRESETS: Record<string, (o: { input: string; output: string; startSec?: nu
     '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', output,
   ],
   'audio-wav': ({ input, output }) => ['-i', input, '-map', '0:a:0', '-c:a', 'pcm_f32le', '-ar', '48000', output],
+  // Speech recognition input: 16 kHz mono float samples, no header.
+  speech: ({ input, output }) => ['-i', input, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 'f32le', output],
   still: ({ input, output, startSec }) => ['-ss', String(startSec ?? 0), '-i', input, '-frames:v', '1', output],
 };
 

@@ -6,9 +6,8 @@ import { test, expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launch, stubMessage, type Veyra } from './helpers';
+import { launch, stubMessage, AI_CACHE as MODELS, type Veyra } from './helpers';
 
-const MODELS = process.env.VEYRA_E2E_MODELS || join(tmpdir(), 'veyra-e2e-models');
 mkdirSync(MODELS, { recursive: true });
 
 let v: Veyra;

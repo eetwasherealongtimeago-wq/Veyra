@@ -10,6 +10,8 @@ import { source } from '../services/transport';
 import * as E from '../services/edit';
 import { createProxy, ensurePlayable, importMedia, mediaUsage, MEDIA_FILTERS, codecLabel } from '../services/media';
 import { relinkManually } from '../services/relink';
+import { transcribeMedia } from '../services/transcribe';
+import { settings } from '../state/settings';
 import { IconButton, contextMenu, cx, Empty, Button, Segmented, type MenuItem } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { thumbAt, onCacheUpdate } from './timeline/cache';
@@ -19,7 +21,7 @@ import { keysFor } from '../services/commands';
 
 type Entry = { kind: 'bin'; bin: Bin } | { kind: 'media'; m: MediaItem } | { kind: 'seq'; s: Sequence };
 
-export function MediaPool() {
+export function MediaPool({ tabs }: { tabs?: React.ReactNode } = {}) {
   const rootId = useProject((p) => p.rootBinId);
   const [binId, setBinId] = useState<string>(rootId);
   const [query, setQuery] = useState('');
@@ -242,6 +244,15 @@ export function MediaPool() {
       { separator: true },
       { label: m.proxy ? 'Rebuild proxy' : 'Create proxy', disabled: m.kind !== 'video', run: () => ids.forEach((id) => void createProxy(id)) },
       { label: 'Use proxy for playback', disabled: !m.proxy, checked: store.state.settings.useProxies, run: () => act('Toggle proxies', (p) => void (p.settings.useProxies = !p.settings.useProxies)) },
+      {
+        label: m.transcript ? 'Show transcript' : 'Transcribe',
+        disabled: !m.audio,
+        run: () => {
+          openMedia(m);
+          useEditor.setState({ leftTab: 'transcript' });
+          if (!m.transcript) void transcribeMedia(m.id, settings().transcribeModel, settings().transcribeLanguage);
+        },
+      },
       { label: 'Rename', run: () => setRenaming(m.id) },
       moveMenu(ids, bins[m.binId] ? m.binId : rootId),
       {
@@ -309,7 +320,7 @@ export function MediaPool() {
       }}
     >
       <div className="panel-head">
-        <span className="panel-title">Media</span>
+        {tabs ?? <span className="panel-title">Media</span>}
         <span className="grow" />
         <IconButton icon="import" tip="Import media" keys={keysFor('file.import')[0]} onClick={() => void importInto()} />
         <IconButton icon="folder" tip="New bin" onClick={newBin} />
