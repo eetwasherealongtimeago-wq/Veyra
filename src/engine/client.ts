@@ -54,6 +54,7 @@ export class EngineClient {
         case 'grab': {
           const cb = this.grabs.get(m.id);
           this.grabs.delete(m.id);
+          if (!m.bitmap && m.error) console.warn(`Frame grab failed: ${m.error}`);
           cb?.(m.bitmap);
           break;
         }

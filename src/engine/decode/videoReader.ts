@@ -17,6 +17,19 @@ export interface FrameInfo {
 
 const AHEAD = 6;
 
+/**
+ * Tolerance at frame boundaries, in seconds: a time this close below a frame's start
+ * belongs to that frame (absorbs float rounding of timestamps). Everything that asks
+ * "does this frame cover t" must use the same rule, or a waiter can disagree with the
+ * reader about the current frame and wait forever.
+ */
+const EDGE = 1e-6;
+
+/** Whether frame f is the one to show at media time t. */
+export function covers(f: FrameInfo, t: number): boolean {
+  return t >= f.start - EDGE && t < f.end - EDGE;
+}
+
 export class VideoReader {
   private sink: VideoSampleSink;
   private iter: AsyncGenerator<VideoSample, void, unknown> | null = null;
@@ -51,10 +64,10 @@ export class VideoReader {
     if (this.disposed) return null;
     t = Math.max(0, Math.min(t, Math.max(0, this.duration - 1e-4)));
     // 1. Promote queued frames whose start has been reached.
-    while (this.queue.length && this.queue[0].start <= t + 1e-6) this.setCurrent(this.queue.shift()!);
+    while (this.queue.length && this.queue[0].start <= t + EDGE) this.setCurrent(this.queue.shift()!);
     const cur = this.current;
     // 2. Current frame covers t: done.
-    if (cur && t >= cur.start - 1e-6 && t < cur.end - 1e-6) {
+    if (cur && covers(cur, t)) {
       this.ensureFill();
       return cur;
     }
@@ -69,7 +82,7 @@ export class VideoReader {
         return this.current;
       }
     }
-    if (!this.iter || !cur || t < cur.start - 1e-6) {
+    if (!this.iter || !cur || t < cur.start - EDGE) {
       this.restart(t);
     } else if (this.queue.length) {
       // queue[0].start > t: a gap between frames (VFR) — hold current frame.

@@ -21,7 +21,7 @@ import {
 } from '../gl/context';
 import * as S from '../gl/shaders';
 import { openInput, mediaUrl } from '../decode/inputs';
-import { VideoReader, type FrameInfo } from '../decode/videoReader';
+import { VideoReader, covers, type FrameInfo } from '../decode/videoReader';
 import { renderText } from './text';
 
 export interface ViewParams {
@@ -49,6 +49,9 @@ interface SourceTex {
 
 const blendIndex = Object.fromEntries(BLEND_MODES.map((b) => [b.value, b.index]));
 const transitionIndex = Object.fromEntries(TRANSITIONS.map((t) => [t.kind, t.index]));
+
+/** 0.1 ms in flicks: see sourceTime. */
+const REVERSE_NUDGE = Math.round(FLICKS * 1e-4);
 
 export class Renderer {
   readonly gl: GL;
@@ -221,7 +224,10 @@ export class Renderer {
     const lt = t - clip.start;
     let st: number;
     if (clip.speed >= 0) st = clip.in + lt * clip.speed;
-    else st = clip.in + (clip.duration - lt) * -clip.speed;
+    // Reversed, a frame interval maps to (in + (duration - lt - fd)·s, in + (duration - lt)·s].
+    // Sample just inside its upper end, so the first frame is the last one in the range and
+    // the last frame is `in`. 0.1 ms is well clear of the 1 µs boundary tolerance (EDGE).
+    else st = clip.in + (clip.duration - lt) * -clip.speed - REVERSE_NUDGE;
     const dur = m ? m.duration : Infinity;
     return Math.max(0, Math.min(st, dur - 1)) / FLICKS;
   }
@@ -986,7 +992,7 @@ export class Renderer {
           const reader = this.readers.get(c.id)?.reader ?? this.getReader(c.id, m);
           const f = reader?.frameAt(srcT, true);
           // Past the last frame (the container can outlast the video), the last frame is right.
-          if (f && srcT >= f.start - 1e-4 && (srcT < f.end - 1e-4 || reader!.exhausted)) break;
+          if (f && (covers(f, srcT) || (srcT >= f.start && reader!.exhausted))) break;
           if (performance.now() - started > timeoutMs) throw new Error(`Timed out decoding "${m.name}" at ${srcT.toFixed(3)}s`);
           await sleep(2);
         }

@@ -45,13 +45,14 @@ export async function launch(opts: { userData?: string; env?: Record<string, str
 }
 
 /** Generated test media (synthetic, so the suite needs no fixtures in git). */
-export function makeMedia(): { dir: string; clipA: string; clipB: string; tone: string; counter: string } {
+export function makeMedia(): { dir: string; clipA: string; clipB: string; tone: string; counter: string; ntsc: string } {
   const dir = join(tmpdir(), 'veyra-e2e-media');
   const clipA = join(dir, 'bars.mp4');
   const clipB = join(dir, 'pattern.mp4');
   const tone = join(dir, 'tone.wav');
   const counter = join(dir, 'counter.mp4');
-  if (!existsSync(counter)) {
+  const ntsc = join(dir, 'ntsc.mp4');
+  if (!existsSync(ntsc)) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     const ff = (args: string[]) => execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
@@ -60,8 +61,11 @@ export function makeMedia(): { dir: string; clipA: string; clipB: string; tone: 
     ff(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=8', '-ar', '48000', '-c:a', 'pcm_s16le', tone]);
     // Frame n is flat grey with Y = 16 + round(3.5 n); B-frames make decode order differ from display order.
     ff(['-f', 'lavfi', '-i', "nullsrc=s=640x360:r=30:d=2,geq=lum='16+floor(N*3.5+0.5)':cb=128:cr=128,format=yuv420p", '-c:v', 'libx264', '-qp', '0', '-g', '30', '-bf', '2', '-pix_fmt', 'yuv420p', counter]);
+    // 36 s at 29.97 fps, Y = 16 + round(3.5 (n mod 60)): long enough for 25 fps timeline frames
+    // that fall a few microseconds before a source frame boundary.
+    ff(['-f', 'lavfi', '-i', "nullsrc=s=64x36:r=30000/1001:d=36,geq=lum='16+floor(mod(N\\,60)*3.5+0.5)':cb=128:cr=128,format=yuv420p", '-c:v', 'libx264', '-qp', '0', '-g', '30', '-bf', '2', '-pix_fmt', 'yuv420p', ntsc]);
   }
-  return { dir, clipA, clipB, tone, counter };
+  return { dir, clipA, clipB, tone, counter, ntsc };
 }
 
 export async function stubOpen(app: ElectronApplication, paths: string[] | string[][]) {
