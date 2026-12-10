@@ -169,7 +169,7 @@ function TitleBar() {
     setOpenMenu(i);
     showMenu(menuItems(MENUS[i].items), r.left, r.bottom + 2, { minWidth: 220, onClose: () => setOpenMenu((x) => (x === i ? null : x)) });
   };
-  const stateLabel = saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : saveState === 'unsaved' ? (path ? 'Edited' : 'Not saved yet') : saveState === 'autosaved' ? 'Saved automatically' : 'Saved';
+  const stateLabel = saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : saveState === 'unsaved' ? (path ? 'Edited' : 'Not saved yet') : saveState === 'autosaved' ? 'Saved automatically' : path ? 'Saved' : ''; // an untouched new project has nothing to report
   return (
     <header className="titlebar">
       <img className="tb-logo" src={logo} alt="" width={18} height={18} />

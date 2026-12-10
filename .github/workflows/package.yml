@@ -54,7 +54,7 @@ jobs:
           VEYRA_ZIP="$zip" VEYRA_ZIP_SHA256="$(shasum -a 256 "$zip" | awk '{print $1}')" VEYRA_INSTALL_DIR="$RUNNER_TEMP/Applications" VEYRA_NO_OPEN=1 sh install.sh
           app="$RUNNER_TEMP/Applications/Veyra.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          "$app/Contents/MacOS/Veyra" --self-test | tee selftest.json
+          VEYRA_SELF_TEST_SHOT="$RUNNER_TEMP/screenshot-${{ matrix.target }}.png" "$app/Contents/MacOS/Veyra" --self-test | tee selftest.json
           grep -q '"ok": true' selftest.json
 
       - name: Install with install.ps1 and self-test (Windows)
@@ -69,9 +69,19 @@ jobs:
           .\install.ps1
           $exe = Join-Path $env:LOCALAPPDATA 'Programs\Veyra\Veyra.exe'
           $env:VEYRA_SELF_TEST_OUT = Join-Path $env:RUNNER_TEMP 'selftest.json'
+          $env:VEYRA_SELF_TEST_SHOT = Join-Path $env:RUNNER_TEMP 'screenshot-${{ matrix.target }}.png'
           $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
           Get-Content $env:VEYRA_SELF_TEST_OUT
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+
+      # How the installed app renders on this OS, for review.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot-${{ matrix.target }}
+          path: ${{ runner.temp }}/screenshot-${{ matrix.target }}.png
+          if-no-files-found: warn
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:

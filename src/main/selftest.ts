@@ -65,6 +65,18 @@ export async function runSelfTest(win: BrowserWindow) {
     if (!r.webgl2) failures.push('WebGL2 unavailable');
     if (!r.crossOriginIsolated) failures.push('page is not cross-origin isolated');
     if (!r.decodeH264) failures.push('H.264 decoding unavailable');
+    // Optional picture of the editor, so CI can show how it renders on each OS.
+    const shot = process.env.VEYRA_SELF_TEST_SHOT;
+    if (shot) {
+      try {
+        win.setContentSize(1600, 960);
+        await new Promise((res) => setTimeout(res, 1000));
+        writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
+        report.screenshot = shot;
+      } catch (e) {
+        report.screenshot = `failed: ${(e as Error).message}`;
+      }
+    }
   } catch (e) {
     failures.push(`self-test crashed: ${(e as Error).message}`);
   }
