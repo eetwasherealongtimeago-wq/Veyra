@@ -24,6 +24,8 @@ export class AudioEngine {
   private project: Project | null = null;
   private seqId: string | null = null;
   private hasWorklets = false;
+  /** Whether the current graph was built with the worklets. */
+  private graphWorklets = false;
   private playing = false;
   private rate = 1;
   private t0: Time = 0;
@@ -44,6 +46,9 @@ export class AudioEngine {
     this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
     this.ready = ensureWorklets(this.ctx).then((ok) => {
       this.hasWorklets = ok;
+      // A graph built before the worklets loaded lacks them (loudness meter, gate,
+      // de-esser): rebuild it now, or at the next play if it's playing.
+      if (!this.playing) this.rebuildIfStale();
     });
   }
 
@@ -69,6 +74,7 @@ export class AudioEngine {
       this.graph?.dispose();
       this.graph = new MixGraph(this.ctx, seq, this.hasWorklets, true, this.ctx.destination);
       this.graphSeqId = seq.id;
+      this.graphWorklets = this.hasWorklets;
       this.graph.master.loudness?.port.addEventListener('message', (e) => (this.loudness = e.data));
       this.graph.master.loudness?.port.start();
     } else this.graph.sync(seq);
@@ -96,10 +102,19 @@ export class AudioEngine {
   }
 
   /** Start playback at t. Waits briefly for the first audio to decode (pre-roll). */
+  private rebuildIfStale() {
+    if (!this.graph || this.graphWorklets === this.hasWorklets || !this.project) return;
+    this.graph.dispose();
+    this.graph = null;
+    this.graphSeqId = null;
+    this.setProject(this.project, this.seqId);
+  }
+
   async play(t: Time, rate = 1): Promise<number> {
     await this.ready;
     if (this.ctx.state !== 'running') await this.ctx.resume();
     this.stopSources();
+    this.rebuildIfStale();
     this.rate = rate;
     this.t0 = t;
     const seq = this.seq();

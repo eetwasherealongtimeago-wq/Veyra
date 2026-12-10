@@ -58,7 +58,7 @@ export function Mixer() {
 }
 
 function Loudness({ seq, lufs }: { seq: Sequence; lufs: { m: number; s: number; i: number; tp: number } | null }) {
-  const f = (v: number | undefined) => (v == null || !Number.isFinite(v) || v < -70 ? '–' : v.toFixed(1));
+  const f = (v: number | undefined) => (v == null || !Number.isFinite(v) || v < -70 ? '–' : v.toFixed(1).replace('-', '−'));
   const target = seq.master.loudnessTarget;
   const off = lufs && Number.isFinite(lufs.i) && lufs.i > -70 ? lufs.i - target : null;
   return (
@@ -66,7 +66,7 @@ function Loudness({ seq, lufs }: { seq: Sequence; lufs: { m: number; s: number; 
       <span>M {f(lufs?.m)}</span>
       <span>S {f(lufs?.s)}</span>
       <span className={cx(off != null && Math.abs(off) > 1 && 'warn')}>I {f(lufs?.i)} LUFS</span>
-      <span className={cx(lufs && lufs.tp > -1 && 'warn')}>TP {f(lufs?.tp)}</span>
+      <span className={cx(lufs && lufs.tp > -1 && 'warn')}>TP {f(lufs?.tp)} dB</span>
     </div>
   );
 }

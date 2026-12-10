@@ -28,6 +28,14 @@ test('import, edit, play, save and reopen a project', async () => {
     const t1 = await v.win.evaluate(() => (window as any).__veyra.useEditor.getState().playhead);
     expect(t1).toBeGreaterThan(t0);
 
+    // The mixer measures loudness while playing (this needs the audio worklets).
+    await v.win.click('.tb-layouts button:has-text("Audio")');
+    await v.win.keyboard.press('Home');
+    await v.win.keyboard.press('Space');
+    await expect(v.win.locator('.lufs')).toContainText(/I −?\d+\.\d LUFS/, { timeout: 5000 });
+    await v.win.keyboard.press('Space');
+    await v.win.click('.tb-layouts button:has-text("Edit")');
+
     const file = join(dir, 'Edit test.veyra');
     await stubSave(v.app, file);
     await v.win.keyboard.press('Control+s');
