@@ -34,7 +34,7 @@ export function Inspector() {
   } else if (seq && clips.length) {
     const videoClips = clips.filter((c) => c.video || c.type === 'text' || c.type === 'color' || c.type === 'adjustment');
     const primary = videoClips[0] ?? clips[0];
-    title = clips.length > 1 ? `${clips.length} clips` : primary.name;
+    title = clips.length === 1 || isLinkedPair(clips) ? primary.name : `${clips.length} clips`;
     body = <ClipProps seq={seq} clips={clips} primary={primary} />;
   } else if (seq) {
     title = 'Sequence';
@@ -167,7 +167,7 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
   const H = seq.settings.height;
   return (
     <>
-      {clips.length === 1 && (
+      {(clips.length === 1 || isLinkedPair(clips)) && (
         <div className="insp-title">
           <input
             className="field insp-name"
@@ -177,11 +177,14 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
               e.stopPropagation();
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
             }}
-            onBlur={(e) => e.target.value.trim() && e.target.value !== primary.name && actSeq('Rename clip', (s) => void (s.clips[primary.id].name = e.target.value.trim()))}
+            onBlur={(e) => e.target.value.trim() && e.target.value !== primary.name && actSeq('Rename clip', (s) => {
+              for (const c of clips) s.clips[c.id].name = e.target.value.trim();
+            })}
           />
           <div className="insp-meta tnum">
             Starts {formatTimecode(primary.start, seq.settings.frameRate)}, length {formatTimecode(primary.duration, seq.settings.frameRate)}
             {media && `, ${baseName(media.path)}`}
+            {clips.length === 2 && ', video and audio linked'}
           </div>
         </div>
       )}
@@ -481,6 +484,11 @@ function TransitionProps({ seq, tr }: { seq: Sequence; tr: Transition }) {
       </Row>
     </Section>
   );
+}
+
+/** A video clip and its linked audio, selected together by a click: treat them as one. */
+function isLinkedPair(clips: Clip[]): boolean {
+  return clips.length === 2 && !!clips[0].linkId && clips[0].linkId === clips[1].linkId;
 }
 
 /** ffprobe reports demuxer families ("mov,mp4,m4a,…"); show the format people know. */
