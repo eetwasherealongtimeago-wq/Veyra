@@ -11,6 +11,7 @@ import { useSettings, setSettings, type Settings } from '../state/settings';
 import { recover, openProject, save, newProject, prepareForRestart } from '../services/session';
 import { autoRelink, relinkManually } from '../services/relink';
 import { exportPackage, sendToPeer } from '../services/share';
+import { gpuInfo, SOFTWARE_TIP } from '../services/gpu';
 import { baseName, MEDIA_FILTERS, dirName } from '../services/media';
 import { COMMANDS, keysFor, keyLabel, setCustomKeys, eventKey } from '../services/commands';
 import { Modal, Button, Select, NumberField, Checkbox, Switch, Segmented, TextField, cx, Kbd } from '../ui/controls';
@@ -858,6 +859,7 @@ function UpdatesTab() {
 
 function AboutBody() {
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const gpu = gpuInfo();
   useEffect(() => {
     void window.veyra.app.info().then(setInfo);
   }, []);
@@ -866,13 +868,17 @@ function AboutBody() {
       <img src={logo} width={56} height={56} alt="" />
       <div>
         <h2>Veyra</h2>
-        <p className="tnum">{info ? `Version ${info.version}, ${info.platform} ${info.arch}` : ''}</p>
+        <p className="tnum">{info ? `Version ${info.version}, ${({ darwin: 'macOS', win32: 'Windows', linux: 'Linux' } as Record<string, string>)[info.platform] ?? info.platform} ${info.arch}` : ''}</p>
         <p className="muted tnum">{info ? `Electron ${info.electron}, Chromium ${info.chrome}, Node ${info.node}` : ''}</p>
+        <p className={cx('tnum', gpu.software ? 'warn-text' : 'muted')} data-tip={gpu.software ? SOFTWARE_TIP : undefined}>
+          Graphics: {gpu.renderer ?? 'WebGL2 is unavailable'}
+          {gpu.software ? ' (software, no GPU acceleration)' : ''}
+        </p>
         <p>Free and open source under the GNU General Public License v3.0 or later. Works fully offline; accounts and sync are optional.</p>
         <p className="muted">Uses mediabunny (MPL-2.0), FFmpeg (GPL), React, Immer and Zustand (MIT), IBM Plex fonts (OFL).</p>
         {info && (
           <div className="form-inline">
-            <Button small variant="ghost" onClick={() => void window.veyra.app.showItemInFolder(info.userData)}>
+            <Button small onClick={() => void window.veyra.app.showItemInFolder(info.userData)}>
               Show app data folder
             </Button>
           </div>
