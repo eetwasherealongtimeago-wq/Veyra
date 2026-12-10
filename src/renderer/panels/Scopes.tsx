@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ScopeKind } from '@engine/protocol';
 import { viewerEngine } from './Viewer';
+import { useProject } from '../state/project';
 import { Segmented, cx } from '../ui/controls';
 
 const KINDS: { value: ScopeKind; label: string }[] = [
@@ -15,8 +16,14 @@ export function Scopes() {
   const [kind, setKind] = useState<ScopeKind>(() => (localStorage.getItem('scope') as ScopeKind) || 'waveform');
   const ref = useRef<HTMLCanvasElement>(null);
   const [has, setHas] = useState(false);
+  const hasClips = useProject((p) => {
+    const seq = p.activeSequenceId ? p.sequences[p.activeSequenceId] : null;
+    return !!seq && Object.keys(seq.clips).length > 0;
+  });
   useEffect(() => {
     localStorage.setItem('scope', kind);
+    // Hide the previous kind's image until this kind's first result arrives.
+    setHas(false);
     let off = false;
     let img: OffscreenCanvas | null = null;
     const attach = () => {
@@ -31,9 +38,9 @@ export function Scopes() {
         setHas(true);
         if (!img || img.width !== w || img.height !== h) img = new OffscreenCanvas(w, h);
         const g = img.getContext('2d')!;
-        // rows come bottom-up from readPixels
+        // The renderer already returns rows top-first (scope value 1 at the top).
         const id = new ImageData(w, h);
-        for (let y = 0; y < h; y++) id.data.set(data.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+        id.data.set(data);
         g.putImageData(id, 0, 0);
         draw(ref.current, img, kind);
       };
@@ -53,11 +60,11 @@ export function Scopes() {
       <div className="panel-head">
         <span className="panel-title">Scopes</span>
         <span className="grow" />
-        <Segmented value={kind} onChange={(v) => { setHas(false); setKind(v); }} options={KINDS} />
+        <Segmented value={kind} onChange={setKind} options={KINDS} />
       </div>
       <div className={cx('scope-stage', kind === 'vectorscope' && 'square')}>
-        <canvas ref={ref} />
-        {!has && <div className="viewer-empty">Scopes show the program frame. Open a sequence with clips to see them.</div>}
+        <canvas ref={ref} style={{ visibility: has && hasClips ? 'visible' : 'hidden' }} />
+        {!hasClips && <div className="viewer-empty">Scopes measure the program frame. Add clips to the timeline to see them.</div>}
       </div>
     </div>
   );
@@ -126,15 +133,18 @@ function draw(c: HTMLCanvasElement, img: OffscreenCanvas, kind: ScopeKind) {
     g.lineTo(cx0, cy0 + r);
     g.stroke();
     // 75% colour targets (Rec.709) and the skin tone line
-    const targets: [string, number, number][] = [
-      ['R', 0.5, -0.0459],
-      ['Mg', 0.4541, 0.3769],
-      ['B', -0.0459, 0.5],
-      ['Cy', -0.5, 0.0459],
-      ['G', -0.4541, -0.3769],
-      ['Yl', 0.0459, -0.5],
+    const targets: [string, number, number, number][] = [
+      ['R', 1, 0, 0],
+      ['Mg', 1, 0, 1],
+      ['B', 0, 0, 1],
+      ['Cy', 0, 1, 1],
+      ['G', 0, 1, 0],
+      ['Yl', 1, 1, 0],
     ];
-    for (const [n, cr, cb] of targets) {
+    for (const [n, r0, g0, b0] of targets) {
+      const yy = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0;
+      const cb = (b0 - yy) / 1.8556;
+      const cr = (r0 - yy) / 1.5748;
       const tx = cx0 + cb * 0.75 * r * 1.8;
       const ty = cy0 - cr * 0.75 * r * 1.8;
       g.strokeRect(tx - 5, ty - 5, 10, 10);

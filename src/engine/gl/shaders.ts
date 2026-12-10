@@ -534,6 +534,7 @@ export const VS_SCOPE = `#version 300 es
 precision highp float;
 uniform sampler2D u_src;
 uniform ivec2 u_grid;
+uniform vec2 u_out;   // accumulation target size in pixels
 uniform int u_kind;   // 0 luma waveform, 1 RGB parade, 2 vectorscope, 3 histogram
 uniform int u_comp;   // component for parade/histogram passes
 out vec4 v_col;
@@ -541,7 +542,9 @@ void main() {
   int id = gl_VertexID;
   ivec2 cell = ivec2(id % u_grid.x, id / u_grid.x);
   vec2 uv = (vec2(cell) + 0.5) / vec2(u_grid);
-  vec4 c = texture(u_src, uv);
+  // Fetch real pixels: filtering would invent values where regions meet.
+  ivec2 ts = textureSize(u_src, 0);
+  vec4 c = texelFetch(u_src, min(ivec2(uv * vec2(ts)), ts - 1), 0);
   vec3 rgb = clamp(c.a > 1e-4 ? c.rgb / c.a : vec3(0.0), 0.0, 1.0);
   float L = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
   vec2 pos;
@@ -560,9 +563,11 @@ void main() {
     v_col = vec4(mix(vec3(0.8), rgb * 1.2 + 0.2, 0.7), 1.0);
   } else {
     float v = u_comp == 0 ? rgb.r : u_comp == 1 ? rgb.g : u_comp == 2 ? rgb.b : L;
-    pos = vec2(v, 0.5);
+    pos = vec2(v, float(id % int(u_out.y)) / max(u_out.y - 1.0, 1.0));
     v_col = u_comp == 0 ? vec4(1, 0, 0, 1) : u_comp == 1 ? vec4(0, 1, 0, 1) : u_comp == 2 ? vec4(0, 0, 1, 1) : vec4(1);
   }
+  // Land on pixel centres so 0 and 1 stay inside the target.
+  pos = (floor(clamp(pos, 0.0, 1.0) * (u_out - 1.0) + 0.5) + 0.5) / u_out;
   gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
   gl_PointSize = 1.0;
 }`;

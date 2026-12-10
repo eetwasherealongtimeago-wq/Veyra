@@ -34,6 +34,25 @@ test('import, edit, play, save and reopen a project', async () => {
     await v.win.keyboard.press('Space');
     await expect(v.win.locator('.lufs')).toContainText(/I −?\d+\.\d LUFS/, { timeout: 5000 });
     await v.win.keyboard.press('Space');
+
+    // Scopes draw the program frame: count bright pixels (the grid stays dim).
+    await v.win.click('.tb-layouts button:has-text("Color")');
+    for (const kind of ['Waveform', 'Histogram']) {
+      await v.win.locator('.scopes .panel-head button', { hasText: kind }).click();
+      await expect
+        .poll(() =>
+          v.win.evaluate(() => {
+            const c = document.querySelector<HTMLCanvasElement>('.scope-stage canvas')!;
+            if (getComputedStyle(c).visibility !== 'visible' || !c.width) return 0;
+            const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+            let n = 0;
+            for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) > 120) n++;
+            return n;
+          }),
+        )
+        .toBeGreaterThan(300);
+    }
+    await expect(v.win.locator('.scope-stage .viewer-empty')).toHaveCount(0);
     await v.win.click('.tb-layouts button:has-text("Edit")');
 
     const file = join(dir, 'Edit test.veyra');

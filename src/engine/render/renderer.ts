@@ -1063,44 +1063,41 @@ export class Renderer {
     const gl = this.gl;
     const sw = kind === 'vectorscope' ? 256 : width;
     const sh = kind === 'vectorscope' ? 256 : height;
-    if (!this.scopeTarget || this.scopeTarget.width !== sw || this.scopeTarget.height !== sh) {
+    // sample grid over the source pixels
+    const gw = Math.min(src.width, kind === 'vectorscope' ? 384 : 512);
+    const gh = Math.max(1, Math.min(src.height, Math.round((gw * src.height) / src.width)));
+    const n = gw * gh;
+    // Histogram counts are spread over enough rows that no half-float cell passes 2048,
+    // where adding 1 stops changing the value; the rows are summed on readback.
+    const ah = kind === 'histogram' ? Math.ceil(n / 2000) : sh;
+    if (!this.scopeTarget || this.scopeTarget.width !== sw || this.scopeTarget.height !== ah) {
       this.scopeTarget?.dispose();
-      this.scopeTarget = new Target(gl, sw, sh, true);
+      this.scopeTarget = new Target(gl, sw, ah, true);
     }
     const acc = this.scopeTarget;
     acc.clear(0, 0, 0, 0);
-    // sample grid
-    const gw = Math.min(src.width, kind === 'vectorscope' ? 384 : 512);
-    const gh = Math.max(1, Math.round((gw * src.height) / src.width));
-    const small = this.pass(src, 'copy', () => undefined, [gw, gh]);
     acc.bind();
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     const p = this.use('scopePoint');
-    this.bindTex(p, 'u_src', small.tex, 0);
+    this.bindTex(p, 'u_src', src.tex, 0);
     gl.uniform2i(p.u('u_grid'), gw, gh);
+    gl.uniform2f(p.u('u_out'), sw, ah);
     gl.bindVertexArray(this.scopeVao);
     const k = kind === 'waveform' ? 0 : kind === 'parade' ? 1 : kind === 'vectorscope' ? 2 : 3;
     gl.uniform1i(p.u('u_kind'), k);
-    const n = gw * gh;
     const intensity = kind === 'histogram' ? 1 : (sh * 2.5) / gh;
-    if (k === 1 || k === 3) {
-      for (let comp = 0; comp < (k === 3 ? 3 : 3); comp++) {
-        gl.uniform1i(p.u('u_comp'), comp);
-        gl.uniform1f(p.u('u_intensity'), intensity);
-        gl.drawArrays(gl.POINTS, 0, n);
-      }
-    } else {
-      gl.uniform1i(p.u('u_comp'), 0);
-      gl.uniform1f(p.u('u_intensity'), intensity);
+    gl.uniform1f(p.u('u_intensity'), intensity);
+    for (let comp = 0; comp < (k === 1 || k === 3 ? 3 : 1); comp++) {
+      gl.uniform1i(p.u('u_comp'), comp);
       gl.drawArrays(gl.POINTS, 0, n);
     }
     gl.disable(gl.BLEND);
-    this.pool.release(small);
     if (kind === 'histogram') {
-      // read 1-row accumulation and build bars on CPU
+      const cells = new Float32Array(sw * ah * 4);
+      gl.readPixels(0, 0, sw, ah, gl.RGBA, gl.FLOAT, cells);
       const row = new Float32Array(sw * 4);
-      gl.readPixels(0, Math.floor(sh / 2), sw, 1, gl.RGBA, gl.FLOAT, row);
+      for (let y = 0; y < ah; y++) for (let i = 0; i < sw * 4; i++) row[i] += cells[y * sw * 4 + i];
       const img = new Uint8Array(sw * sh * 4);
       let max = 1;
       for (let i = 0; i < sw * 4; i++) if (i % 4 !== 3) max = Math.max(max, row[i]);
