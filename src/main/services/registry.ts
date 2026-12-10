@@ -6,4 +6,6 @@ export async function registerServices(): Promise<void> {
   registerProjectIpc();
   const { registerShareIpc } = await import("./share");
   registerShareIpc();
+  const { registerUpdaterIpc } = await import("./updater");
+  registerUpdaterIpc();
 }

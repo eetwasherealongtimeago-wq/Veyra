@@ -1,0 +1,9 @@
+{
+  "$comment": "Which FFmpeg build ships with Veyra per target. Pin tag + sha256 once a build is verified; unpinned targets print their hash.",
+  "targets": {
+    "win-x64": { "repo": "BtbN/FFmpeg-Builds", "tag": "latest", "asset": "^ffmpeg-n\\d+\\.\\d+-latest-win64-gpl-\\d+\\.\\d+\\.zip$" },
+    "mac-arm64": { "repo": "jellyfin/jellyfin-ffmpeg", "tag": "latest", "asset": "_portable_macarm64-gpl\\.tar\\.xz$" },
+    "mac-x64": { "repo": "jellyfin/jellyfin-ffmpeg", "tag": "latest", "asset": "_portable_mac64-gpl\\.tar\\.xz$" },
+    "linux-x64": { "repo": "BtbN/FFmpeg-Builds", "tag": "latest", "asset": "^ffmpeg-n\\d+\\.\\d+-latest-linux64-gpl-\\d+\\.\\d+\\.tar\\.xz$" }
+  }
+}

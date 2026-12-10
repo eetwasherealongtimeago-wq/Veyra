@@ -113,6 +113,14 @@ async function closeJournal() {
   await window.veyra.project.journalClear(store.state.id).catch(() => {});
 }
 
+/** Before Veyra restarts into another version: save or confirm, then close the journal cleanly. */
+export async function prepareForRestart(action: string): Promise<boolean> {
+  if (!(await confirmDiscard(action))) return false;
+  await closeJournal();
+  await flushSettings();
+  return true;
+}
+
 export async function requestQuit() {
   const exp = await import('./export');
   if (exp.isExporting()) {

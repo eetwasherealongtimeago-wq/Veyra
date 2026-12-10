@@ -1,0 +1,32 @@
+# Veyra
+
+Electron video editor (Windows, macOS). GPL-3.0. No server: accounts, telemetry and cloud services are out of scope; sync goes through user-owned folders, LAN, packages or the user's own GitHub repo.
+
+## Commands
+
+- `npm run dev`: run with hot reload. `npm run build`: bundle into `out/`.
+- `npm run typecheck`, `npm test` (vitest, `tests/`).
+- E2E (Playwright drives the built app, `e2e/`): `npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test --trace off`. Needs `ffmpeg` on PATH.
+- `electron . --self-test`: hidden window, checks FFmpeg encoders, WebGL2, isolation and H.264 decode, prints JSON, exits 0/1. Install scripts and CI rely on it.
+- `node scripts/fetch-ffmpeg.mjs [target]` then `npx electron-builder`: package into `dist/`. FFmpeg sources are in `scripts/ffmpeg-sources.json`.
+- `--smoke` exposes `window.__veyra` (store, transports, engine) for test scripts.
+
+## Layout
+
+- `src/core`: pure model. Time in flicks (`time.ts`), timeline edits (`timeline.ts`), undo via Immer patches (`history.ts`), effects and params, project serialization.
+- `src/engine`: renderer-side media engine. WebGL2 render worker per viewer (`render/`, `gl/`), WebCodecs decode (`decode/`), Web Audio graph (`audio/`), export worker (WebCodecs or FFmpeg pipe), analysis.
+- `src/renderer`: React UI. `app/` shell and dialogs, `panels/` (timeline is canvas), `services/` (commands, session/journal, export, share, updates), `state/` (Zustand), `ui/` controls.
+- `src/main`: Electron main. `services/` register IPC in `registry.ts`: project (atomic save, conflict check), media (ffprobe/ffmpeg jobs), package (`.veyrapack` tar + sha256 manifest), share (LAN discovery/transfer, GitHub sync), updater (+ `update-helpers.ts` swap scripts). `protocols.ts` serves `veyra-media://` and `veyra-app://` with COOP/COEP.
+- `src/shared`: IPC types, semver. `src/preload`: the `window.veyra` bridge.
+- `docs/research/`: competitor and technology research behind design decisions.
+
+## Conventions
+
+- UI: neutral grays, one accent `#F2558E`, white outline marks selection, IBM Plex Sans Condensed, 3 px radius, dense layout. Sentence case; no all-caps, no middle-dot joined strings, no exclamation marks. Errors say what happened and what to do.
+- Every control must work end to end. Verify UI changes by launching the app and screenshotting, not only by tests.
+- Main imports only `electron` and `node:*`; everything else is bundled, so all npm packages are devDependencies.
+- User files are written atomically (`src/main/atomic.ts`).
+
+## Releases
+
+Version in `package.json`, a `## <version>` section in `CHANGELOG.md`, then tag `v<version>`. `release.yml` packages (via `package.yml`), installs with `install.sh`/`install.ps1`, self-tests, and publishes assets named `Veyra-<v>-mac-<arch>.zip`, `Veyra-<v>-win-x64-setup.exe` plus `SHA256SUMS.txt`; the updater and install scripts depend on those names. macOS builds are ad-hoc signed only (no Apple account, no notarization).

@@ -1,0 +1,68 @@
+import { test, expect } from '@playwright/test';
+import { join } from 'node:path';
+import { launch, makeMedia, importMedia, appendToTimeline, clipCount, stubSave, stubOpen, menu, tempDir } from './helpers';
+
+test('import, edit, play, save and reopen a project', async () => {
+  const media = makeMedia();
+  const dir = tempDir('edit');
+  const v = await launch();
+  try {
+    await importMedia(v, [media.clipA, media.clipB, media.tone]);
+    await expect(v.win.locator('.pool-item')).toHaveCount(4); // three files + the sequence
+    await appendToTimeline(v, 'bars');
+    await appendToTimeline(v, 'pattern');
+    await expect.poll(() => clipCount(v)).toBe(3); // bars has video + audio
+
+    // Split at 2 s and undo it
+    await v.win.locator('.timeline .tl-canvas').click({ position: { x: 2 * 40, y: 8 } });
+    await v.win.keyboard.press('Control+k');
+    await expect.poll(() => clipCount(v)).toBe(5);
+    await v.win.keyboard.press('Control+z');
+    await expect.poll(() => clipCount(v)).toBe(3);
+
+    // Playback moves the playhead
+    const t0 = await v.win.evaluate(() => (window as any).__veyra.useEditor.getState().playhead);
+    await v.win.keyboard.press('Space');
+    await v.win.waitForTimeout(1500);
+    await v.win.keyboard.press('Space');
+    const t1 = await v.win.evaluate(() => (window as any).__veyra.useEditor.getState().playhead);
+    expect(t1).toBeGreaterThan(t0);
+
+    const file = join(dir, 'Edit test.veyra');
+    await stubSave(v.app, file);
+    await v.win.keyboard.press('Control+s');
+    await expect(v.win.locator('.tb-save')).toHaveText(/Saved/);
+    await expect(v.win.locator('.tb-center')).toContainText('Edit test');
+
+    await menu(v, 'File', 'New project');
+    await expect.poll(() => clipCount(v)).toBe(0);
+    await stubOpen(v.app, [file]);
+    await menu(v, 'File', 'Open project…');
+    await expect.poll(() => clipCount(v)).toBe(3);
+    await expect(v.win.locator('.tb-center')).toContainText('Edit test');
+    expect(v.errors).toEqual([]);
+  } finally {
+    await v.close();
+  }
+});
+
+test('recovers unsaved work after a crash', async () => {
+  const media = makeMedia();
+  const v = await launch();
+  await importMedia(v, [media.clipA]);
+  await appendToTimeline(v, 'bars');
+  await appendToTimeline(v, 'bars');
+  await expect.poll(() => clipCount(v)).toBe(4);
+  await v.win.waitForTimeout(1200); // the journal flushes within half a second
+  v.app.process().kill('SIGKILL');
+  await new Promise((r) => setTimeout(r, 500));
+
+  const again = await launch({ userData: v.userData });
+  try {
+    await expect(again.win.locator('.modal')).toContainText(/unsaved|Recover/i);
+    await again.win.locator('.modal .btn', { hasText: /Recover/ }).first().click();
+    await expect.poll(() => clipCount(again)).toBe(4);
+  } finally {
+    await again.close();
+  }
+});

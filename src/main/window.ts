@@ -40,7 +40,7 @@ export function createMainWindow(): BrowserWindow {
   if (saved?.maximized) win.maximize();
 
   win.once('ready-to-show', () => {
-    if (!process.argv.includes('--hidden')) win.show();
+    if (!process.argv.includes('--hidden') && !process.argv.includes('--self-test')) win.show();
   });
 
   const persistBounds = () => {

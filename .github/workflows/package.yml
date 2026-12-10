@@ -1,0 +1,81 @@
+# Builds installable Veyra packages for one platform, installs them with the
+# real install script, and runs the app's self-test. Called by ci.yml and release.yml.
+name: package
+on:
+  workflow_call:
+    inputs:
+      retention-days:
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: mac-arm64, builder: --mac --arm64 }
+          - { os: macos-15-intel, target: mac-x64, builder: --mac --x64 }
+          - { os: windows-latest, target: win-x64, builder: --win --x64 }
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Fetch FFmpeg
+        run: node scripts/fetch-ffmpeg.mjs ${{ matrix.target }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build
+        run: npx electron-vite build
+        env:
+          VEYRA_GITHUB_CLIENT_ID: ${{ vars.VEYRA_GITHUB_CLIENT_ID }}
+      - name: Package
+        run: npx electron-builder ${{ matrix.builder }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Install with install.sh and self-test (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          zip=$(ls dist/Veyra-*-mac-*.zip)
+          echo "Installing $zip"
+          VEYRA_ZIP="$zip" VEYRA_ZIP_SHA256="$(shasum -a 256 "$zip" | awk '{print $1}')" VEYRA_INSTALL_DIR="$RUNNER_TEMP/Applications" VEYRA_NO_OPEN=1 sh install.sh
+          app="$RUNNER_TEMP/Applications/Veyra.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          "$app/Contents/MacOS/Veyra" --self-test | tee selftest.json
+          grep -q '"ok": true' selftest.json
+
+      - name: Install with install.ps1 and self-test (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $setup = (Get-ChildItem dist\Veyra-*-win-x64-setup.exe).FullName
+          Write-Host "Installing $setup"
+          $env:VEYRA_INSTALLER = $setup
+          $env:VEYRA_INSTALLER_SHA256 = (Get-FileHash $setup -Algorithm SHA256).Hash
+          $env:VEYRA_NO_OPEN = '1'
+          .\install.ps1
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Veyra\Veyra.exe'
+          $env:VEYRA_SELF_TEST_OUT = Join-Path $env:RUNNER_TEMP 'selftest.json'
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
+          Get-Content $env:VEYRA_SELF_TEST_OUT
+          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veyra-${{ matrix.target }}
+          path: |
+            dist/Veyra-*.zip
+            dist/Veyra-*-setup.exe
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}

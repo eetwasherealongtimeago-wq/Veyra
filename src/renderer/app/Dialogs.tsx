@@ -8,13 +8,14 @@ import type { AppInfo, GitHubAccount, LanPeer, RecoveryCandidate, UpdateState, V
 import { useEditor, toast } from '../state/editor';
 import { act, store, useProject } from '../state/project';
 import { useSettings, setSettings, type Settings } from '../state/settings';
-import { recover, openProject, save, newProject } from '../services/session';
+import { recover, openProject, save, newProject, prepareForRestart } from '../services/session';
 import { autoRelink, relinkManually } from '../services/relink';
 import { exportPackage, sendToPeer } from '../services/share';
 import { baseName, MEDIA_FILTERS, dirName } from '../services/media';
 import { COMMANDS, keysFor, keyLabel, setCustomKeys, eventKey } from '../services/commands';
 import { Modal, Button, Select, NumberField, Checkbox, Switch, Segmented, TextField, cx, Kbd } from '../ui/controls';
 import { Icon } from '../ui/Icon';
+import { Markdown } from '../ui/Markdown';
 import logo from '../assets/logo.svg';
 
 export function Dialogs() {
@@ -792,6 +793,7 @@ function UpdatesTab() {
       </div>
       <div className="update-status">
         {st.phase === 'checking' && <span><span className="spinner" /> Checking GitHub releases…</span>}
+        {st.phase === 'available' && latest && <span>Veyra {latest.version} is available.</span>}
         {st.phase === 'up-to-date' && <span><Icon name="check" size={14} /> Veyra is up to date{st.checkedAt ? ` (checked ${ago(st.checkedAt)})` : ''}.</span>}
         {st.phase === 'error' && <span className="error"><Icon name="warn" size={14} /> {st.error}</span>}
         {(st.phase === 'downloading' || st.phase === 'verifying') && (
@@ -817,11 +819,11 @@ function UpdatesTab() {
             small
             variant="primary"
             onClick={async () => {
-              const ok = await save();
-              if (ok || !store.isDirty()) void window.veyra.updater.install();
+              if (!(await prepareForRestart('updating'))) return;
+              await window.veyra.updater.install().catch((e) => toast(`Couldn't install: ${(e as Error).message}`, 'error'));
             }}
           >
-            Save and install
+            Install and restart
           </Button>
         )}
       </div>
@@ -831,14 +833,21 @@ function UpdatesTab() {
             {latest.name || latest.version} <span className="muted">{new Date(latest.publishedAt).toLocaleDateString()}</span>
           </h3>
           {!latest.compatible && <p className="error">{latest.incompatibleReason}</p>}
-          <pre>{latest.notes || 'No release notes.'}</pre>
+          {latest.notes ? <Markdown text={latest.notes} /> : <p className="muted">No release notes.</p>}
         </div>
       )}
       {st.canRollback && (
         <p className="form-help">
-          The previous version ({st.rollbackVersion}) is kept so you can go back if an update causes problems.{' '}
-          <button type="button" className="link" onClick={() => void window.veyra.updater.rollback()}>
-            Roll back to {st.rollbackVersion}
+          Veyra {st.rollbackVersion} is also kept on this computer, so you can switch back if this version causes problems.{' '}
+          <button
+            type="button"
+            className="link"
+            onClick={async () => {
+              if (!(await prepareForRestart(`switching to Veyra ${st.rollbackVersion}`))) return;
+              await window.veyra.updater.rollback().catch((e) => toast(`Couldn't switch: ${(e as Error).message}`, 'error'));
+            }}
+          >
+            Switch to {st.rollbackVersion}
           </button>
         </p>
       )}

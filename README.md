@@ -1,0 +1,73 @@
+# Veyra
+
+A video editor for Windows and macOS: editing, colour, audio, titles and delivery in one workspace. It works offline, needs no account, and keeps your projects in files you own.
+
+## Install
+
+**macOS** (Apple Silicon or Intel, macOS 12 or later). In Terminal:
+
+```sh
+curl -fsSL https://github.com/eetwasherealongtimeago-wq/Veyra/releases/latest/download/install.sh | sh
+```
+
+**Windows** (10 or 11, 64-bit). In PowerShell:
+
+```powershell
+irm https://github.com/eetwasherealongtimeago-wq/Veyra/releases/latest/download/install.ps1 | iex
+```
+
+Both scripts download the build for your machine from this repository's releases, check it against the release's `SHA256SUMS.txt`, install it for your user account only (no administrator password), and run a hidden start-up check before finishing.
+
+Veyra is not signed with a paid Apple or Microsoft certificate, so the scripts install it in a way that needs no exception from system security:
+
+- **macOS.** Files downloaded by `curl` aren't quarantined, so Gatekeeper has nothing to block. The app is signed ad hoc on your Mac (Apple Silicon requires a signature to run anything; an ad-hoc one needs no developer account) and goes in `~/Applications`. Gatekeeper, SIP and every other setting stay as they are. If you download the zip with a browser instead, macOS will ask you to approve it in System Settings, Privacy & Security.
+- **Windows.** Files downloaded by PowerShell carry no "downloaded from the internet" mark, so SmartScreen doesn't prompt. If Smart App Control is on, Windows blocks every app without a commercial certificate, Veyra included, and offers no per-app exception. The script tells you if that's the case and changes nothing.
+
+Options: `sh -s -- --beta`, `--version 1.2.3` or `--uninstall` on macOS; `$env:VEYRA_CHANNEL='beta'`, `$env:VEYRA_VERSION='1.2.3'` or `$env:VEYRA_UNINSTALL='1'` before the command on Windows. Uninstalling keeps your projects and settings.
+
+### Updates
+
+Settings, Updates checks this repository's releases (stable, or beta for pre-releases). A download is verified against its published checksum before anything changes; on macOS the new app is also unpacked and signed ad hoc locally. Installing hands over to a small helper that swaps the app after Veyra quits, starts the new version, and puts the previous one back automatically if the new one doesn't start. The previous version is kept so you can switch back from the same screen. Projects, settings and caches live outside the app and are never touched.
+
+## What's in it
+
+- **Edit.** Source and program viewers, a multi-track timeline with insert, overwrite, append, lift and extract, ripple, roll, slip and slide tools, razor, linked audio and video, markers, transitions, titles, colour mattes and adjustment layers. Keyframes on every parameter. Keyboard presets for people coming from Premiere Pro, DaVinci Resolve or Final Cut Pro, and a command palette.
+- **Colour.** Serial grade nodes with lift, gamma, gain and offset wheels, curves, hue-versus curves, an HSL qualifier, windows and 3D LUTs, with waveform, parade, vectorscope and histogram scopes. Grading runs in 16-bit float on the GPU.
+- **Audio.** A mixer with per-track faders, pan, mute and solo, meters, loudness targets, and effects such as EQ, compression, limiting, de-essing, gating, delay and reverb.
+- **Effects.** Colour, blur, keying, stylising and distortion effects, blend modes and transforms, all previewed in real time.
+- **Media.** Imports what FFmpeg can read. H.264, HEVC and VP9 play through the system's hardware decoders; ProRes, DNxHR and other formats get an optimized copy in the background. Variable-frame-rate phone footage stays in sync. Proxies are optional and exports always use the originals.
+- **Deliver.** H.264, HEVC, AV1, VP9, ProRes 422 and 422 HQ, DNxHR HQ, FFV1, WAV and AAC, with a render queue. Every export is checked after it's written (stream layout, duration and decoded frames) and marked Verified, so a broken file is caught before you send it.
+- **Never lose work.** Saves are atomic. Every edit is journalled within half a second, so a crash loses nothing; Veyra offers to recover on the next start. Every save is kept in version history, and restoring an earlier version can be undone. Moved or renamed media relinks by content fingerprint.
+
+## Moving projects between computers
+
+No Veyra server is involved in any of these:
+
+- **Synced folder.** Choose your iCloud Drive, Dropbox, OneDrive or Syncthing folder in Settings, Sync. New projects are saved there, Open project lists them, and if another computer saved the same project while it was open here, Veyra asks which version to keep instead of overwriting (the other goes to version history).
+- **Package.** Share, Package writes a single `.veyrapack` file, with or without media, to move by USB drive, AirDrop or email. It's a standard tar archive with a SHA-256 for every file; a damaged or half-copied package is refused rather than opened incomplete.
+- **Nearby computers.** With local network sharing on, Veyra finds other copies on the same network and sends projects directly. Every transfer has to be accepted on the receiving computer.
+- **GitHub (optional).** Sign in with a fine-grained token limited to a private `veyra-projects` repository in your own account. Every upload becomes a commit, so the repository is also a history of the project. Media stays on your devices.
+
+## Privacy
+
+No account, no telemetry, no analytics. Veyra connects to the internet only when you ask it to: checking for updates (also on start-up, which you can turn off), GitHub sync, and your local network when sharing is on.
+
+## Building from source
+
+Requires Node.js 22 or later and FFmpeg on your `PATH` (or set `VEYRA_FFMPEG` and `VEYRA_FFPROBE`).
+
+```sh
+npm ci
+npm run dev          # run with hot reload
+npm test             # unit tests
+npm run build && npx playwright test   # end-to-end tests (Linux needs xvfb-run)
+node scripts/fetch-ffmpeg.mjs && npm run dist   # packages for this platform into dist/
+```
+
+To publish a release, set the version in `package.json`, add a section to `CHANGELOG.md`, and push a tag `v<version>`. The release workflow builds macOS (arm64, x64) and Windows packages, installs each with its install script, runs the app's self-test, and publishes the files with `SHA256SUMS.txt`. A tag with a hyphen (`v0.3.0-beta.1`) is published as a pre-release for the beta channel.
+
+One-click "Sign in with GitHub" needs an OAuth app: register one (free, with device flow enabled) under your GitHub account's Developer settings and set its client ID as the repository variable `VEYRA_GITHUB_CLIENT_ID`. Without it, sign-in uses a personal access token.
+
+## Licence
+
+GPL-3.0-or-later. Release builds include FFmpeg (GPL); see `LICENSE-ffmpeg.txt` in the app's resources.

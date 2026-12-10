@@ -176,6 +176,8 @@ export interface UpdateState {
   checkedAt?: number;
   canRollback: boolean;
   rollbackVersion?: string;
+  /** Result of the last install, reported once after the restart */
+  notice?: { kind: 'updated' | 'rolledBack' | 'failed'; version: string; from: string };
 }
 
 export interface LanPeer {

@@ -1,0 +1,72 @@
+# Push a tag like v0.2.0 (matching package.json) to publish a release.
+# Tags with a hyphen (v0.3.0-beta.1) are published as pre-releases (the Beta channel).
+name: release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches package.json
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version $v"; exit 1; }
+
+  package:
+    needs: check
+    uses: ./.github/workflows/package.yml
+    with:
+      retention-days: 30
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Collect assets and checksums
+        run: |
+          mkdir release
+          cp artifacts/* release/
+          cp install.sh install.ps1 release/
+          cd release
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Release notes
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          # The section for this version in CHANGELOG.md, up to the next "## " heading.
+          awk -v v="$v" '$0 ~ "^## \\[?"v"\\]?" {on=1; next} on && /^## / {exit} on {print}' CHANGELOG.md > notes.md || true
+          [ -s notes.md ] || echo "Veyra $v" > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ### Install
+          macOS (Apple Silicon or Intel), in Terminal:
+          ```
+          curl -fsSL https://github.com/${{ github.repository }}/releases/latest/download/install.sh | sh
+          ```
+          Windows, in PowerShell:
+          ```
+          irm https://github.com/${{ github.repository }}/releases/latest/download/install.ps1 | iex
+          ```
+          Every file is listed with its SHA-256 in `SHA256SUMS.txt`; the install scripts and Veyra's updater check it before installing.
+          NOTES
+          sed -i 's/^          //' notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" release/* --title "Veyra ${GITHUB_REF_NAME#v}" --notes-file notes.md $pre --verify-tag

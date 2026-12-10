@@ -383,7 +383,15 @@
 .shortcut-row .rec { color: var(--rose); font-size: var(--fs-s); }
 .update-status { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .update-status > span { display: inline-flex; align-items: center; gap: 6px; }
-.release-notes { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius); max-height: 220px; overflow: auto; font-family: var(--font-body); font-size: var(--fs-s); line-height: 1.5; user-select: text; white-space: pre-wrap; }
+.release-notes { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius); max-height: 240px; overflow: auto; font-size: var(--fs-s); line-height: 1.5; user-select: text; }
+.release-notes h3 { margin: 0 0 6px; font-size: var(--fs); font-weight: 600; }
+.md h4 { margin: 10px 0 4px; font-size: var(--fs-s); font-weight: 600; color: var(--text); }
+.md p { margin: 0 0 6px; color: var(--text-2); }
+.md ul, .md ol { margin: 0 0 6px; padding-left: 18px; color: var(--text-2); }
+.md li { margin: 1px 0; }
+.md code { font-family: var(--font-mono, monospace); font-size: 0.95em; background: var(--field); padding: 0 3px; border-radius: 2px; }
+.md a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.form > .segmented { justify-self: start; }
 .about { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .about p { margin: 0; }
 .avatar { border-radius: 50%; }

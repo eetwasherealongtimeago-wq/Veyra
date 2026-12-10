@@ -7,6 +7,7 @@ import { registerSettingsIpc } from './services/settings';
 import { registerFileIpc } from './services/files';
 import { paths } from './paths';
 import { log } from './log';
+import { selfTest, prepareSelfTest, runSelfTest } from './selftest';
 
 const smoke = process.argv.includes('--smoke');
 
@@ -19,10 +20,11 @@ app.commandLine.appendSwitch('force-color-profile', 'srgb');
 app.commandLine.appendSwitch('disable-component-update');
 app.commandLine.appendSwitch('disable-background-networking');
 if (process.env.VEYRA_USER_DATA) app.setPath('userData', process.env.VEYRA_USER_DATA);
+prepareSelfTest();
 
 registerSchemes();
 
-if (!smoke && !process.env.VEYRA_ALLOW_MULTI && !app.requestSingleInstanceLock()) {
+if (!smoke && !selfTest && !process.env.VEYRA_ALLOW_MULTI && !app.requestSingleInstanceLock()) {
   app.quit();
 }
 
@@ -78,6 +80,12 @@ function registerAppIpc() {
   ipcMain.on('app:log', (_e, level: 'info' | 'warn' | 'error', message: string) => log(level, `[renderer] ${message}`));
   ipcMain.on('app:ready', (e) => {
     ready.at = Date.now();
+    if (selfTest) {
+      const w = BrowserWindow.fromWebContents(e.sender);
+      if (w) setTimeout(() => void runSelfTest(w), 1500);
+      return;
+    }
+    void import('./services/updater').then((u) => u.markHealthy());
     for (const p of pendingOpen.splice(0)) e.sender.send('app:openFile', p);
   });
 }
@@ -94,6 +102,8 @@ app.whenReady().then(async () => {
     }
     cb({ responseHeaders: headers });
   });
+  // macOS and Windows spell-check with the system; on Linux Chromium would download Hunspell dictionaries from Google.
+  if (process.platform === 'linux') session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'media'].includes(permission));
   });

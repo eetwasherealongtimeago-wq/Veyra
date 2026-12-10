@@ -1,0 +1,76 @@
+# Veyra packaging. Builds are signed ad hoc on macOS and unsigned on Windows:
+# no paid certificates. See install.sh / install.ps1 for how they are installed
+# without weakening system security settings.
+appId: app.veyra.editor
+productName: Veyra
+copyright: Copyright © 2026 Veyra contributors
+directories:
+  output: dist
+  buildResources: build
+# Everything the app runs is bundled into out/ by electron-vite.
+files:
+  - out/**/*
+  - package.json
+asar: true
+publish: null
+# FFmpeg and ffprobe ship next to the app (outside the asar), fetched per platform by scripts/fetch-ffmpeg.mjs.
+extraResources:
+  - from: vendor/ffmpeg/${os}-${arch}
+    to: bin
+    filter: ['**/*']
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: vendor/ffmpeg/LICENSE-ffmpeg.txt
+    to: LICENSE-ffmpeg.txt
+fileAssociations:
+  - ext: veyra
+    name: Veyra project
+    role: Editor
+  - ext: veyrapack
+    name: Veyra package
+    role: Editor
+
+mac:
+  icon: build/icon-mac.png
+  category: public.app-category.video
+  target:
+    - target: zip
+  # "-" = ad-hoc signature. Required for Apple Silicon to run the app at all; no Apple Developer account involved.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  notarize: false
+  minimumSystemVersion: '12.0'
+  binaries:
+    - Contents/Resources/bin/ffmpeg
+    - Contents/Resources/bin/ffprobe
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  extendInfo:
+    NSLocalNetworkUsageDescription: Veyra finds your other computers on this network so you can send projects between them.
+    NSMicrophoneUsageDescription: Veyra records voice-over only when you start recording.
+
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+  signAndEditExecutable: true
+  verifyUpdateCodeSignature: false
+  artifactName: ${productName}-${version}-win-${arch}-setup.${ext}
+
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  packElevateHelper: false
+  differentialPackage: false
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Veyra
+
+linux:
+  icon: build/icon.png
+  target: [dir]
+  category: AudioVideo

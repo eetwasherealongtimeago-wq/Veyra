@@ -2,7 +2,7 @@
   "name": "veyra",
   "productName": "Veyra",
   "version": "0.1.0",
-  "description": "Veyra — a professional video editor for Windows and macOS",
+  "description": "Veyra, a video editor for Windows and macOS",
   "license": "GPL-3.0-or-later",
   "author": "Veyra contributors",
   "homepage": "https://github.com/eetwasherealongtimeago-wq/Veyra",
@@ -21,24 +21,19 @@
     "dist": "electron-vite build && electron-builder --publish never",
     "dist:mac": "electron-vite build && electron-builder --mac --publish never",
     "dist:win": "electron-vite build && electron-builder --win --publish never",
-    "fetch-ffmpeg": "node scripts/fetch-ffmpeg.mjs"
+    "fetch-ffmpeg": "node scripts/fetch-ffmpeg.mjs",
+    "dist:dir": "electron-vite build && electron-builder --dir --publish never",
+    "self-test": "electron . --self-test"
   },
   "engines": {
     "node": ">=22"
   },
-  "dependencies": {
+  "devDependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
     "@fontsource/ibm-plex-serif": "^5.3.1",
     "@mediabunny/aac-encoder": "^1.66.6",
-    "immer": "^11.2.14",
-    "mediabunny": "^1.66.5",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "zustand": "^5.1.0"
-  },
-  "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
@@ -47,8 +42,13 @@
     "electron": "^45.6.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "immer": "^11.2.14",
+    "mediabunny": "^1.66.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.0"
   }
 }

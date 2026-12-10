@@ -7,6 +7,7 @@ import { loadSettings } from './state/settings';
 import { initSession, startup } from './services/session';
 import { installShortcuts } from './services/commands';
 import { initLan } from './services/lan';
+import { initUpdates } from './services/updates';
 
 async function boot() {
   const info = await window.veyra.app.info();
@@ -19,6 +20,7 @@ async function boot() {
   initSession();
   installShortcuts();
   initLan();
+  initUpdates();
   createRoot(document.getElementById('root')!).render(
 <App />
   );
