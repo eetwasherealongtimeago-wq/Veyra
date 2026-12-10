@@ -5,7 +5,7 @@
  * so video follows audio rather than the other way round.
  */
 import { applyPatches, enablePatches } from 'immer';
-import { loadWorkerFonts } from './render/fonts';
+import { loadTitleFonts } from './render/fonts';
 import type { Project, Sequence } from '@core/model';
 import { FLICKS, frameDuration, timeToFrame, type Time } from '@core/time';
 import { sequenceDuration } from '@core/timeline';
@@ -211,7 +211,7 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
       case 'init': {
         renderer = new Renderer(msg.canvas);
         renderer.onInvalidate = invalidate;
-        void loadWorkerFonts().then(invalidate);
+        void loadTitleFonts().then(invalidate);
         renderer.onOffline = (mediaId) => post({ type: 'offline', mediaId });
         msg.canvas.addEventListener?.('contextlost', (ev: Event) => {
           ev.preventDefault();

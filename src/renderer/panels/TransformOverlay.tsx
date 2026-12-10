@@ -4,11 +4,13 @@
  * (Shift: 15° steps). Each drag is one undo step; animated parameters get a keyframe
  * at the playhead. The geometry mirrors Renderer.compositeLayer.
  */
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Clip, MediaItem, Param, Project, Sequence } from '@core/model';
 import { evalParam, setParamAt } from '@core/params';
 import { clipEnd } from '@core/timeline';
-import { frameDuration } from '@core/time';
+import { frameDuration, type Time } from '@core/time';
+import { layoutText } from '@engine/render/text';
+import { loadTitleFonts } from '@engine/render/fonts';
 import { actSeq, store, useProject } from '../state/project';
 import { useEditor } from '../state/editor';
 
@@ -22,25 +24,40 @@ interface Geometry {
   rot: number;
 }
 
+interface Natural {
+  w: number;
+  h: number;
+  metaRot: number;
+  fit: boolean;
+  /** Title animation: extra scale and vertical offset at this time. */
+  extraScale: number;
+  dy: number;
+}
+
 /** The layer's natural size and whether it is fitted to the frame, as the renderer decides. */
-function naturalSize(p: Project, seq: Sequence, clip: Clip): { w: number; h: number; metaRot: number; fit: boolean } | null {
+function naturalSize(p: Project, seq: Sequence, clip: Clip, lt: Time): Natural | null {
+  const plain = { metaRot: 0, extraScale: 1, dy: 0 };
   if (clip.type === 'media' && clip.mediaId) {
     const m: MediaItem | undefined = p.media[clip.mediaId];
     if (!m?.video) return null;
-    return { w: m.video.width, h: m.video.height, metaRot: m.video.rotation ?? 0, fit: true };
+    return { ...plain, w: m.video.width, h: m.video.height, metaRot: m.video.rotation ?? 0, fit: true };
   }
   if (clip.type === 'nested' && clip.sequenceId) {
     const n = p.sequences[clip.sequenceId];
-    return n ? { w: n.settings.width, h: n.settings.height, metaRot: 0, fit: true } : null;
+    return n ? { ...plain, w: n.settings.width, h: n.settings.height, fit: true } : null;
   }
-  if (clip.type === 'color') return { w: seq.settings.width, h: seq.settings.height, metaRot: 0, fit: false };
-  // Titles are measured in the render worker; their position is set in the inspector.
+  if (clip.type === 'color') return { ...plain, w: seq.settings.width, h: seq.settings.height, fit: false };
+  if (clip.type === 'text' && clip.text) {
+    // Measured the way the render worker lays the title out, at sequence resolution.
+    const l = layoutText(clip.text, 1, lt, clip.duration);
+    return { w: l.width, h: l.height, metaRot: 0, fit: false, extraScale: l.scale, dy: l.dy };
+  }
   return null;
 }
 
 function geometry(p: Project, seq: Sequence, clip: Clip, lt: number): Geometry | null {
   const v = clip.video;
-  const n = naturalSize(p, seq, clip);
+  const n = naturalSize(p, seq, clip, lt);
   if (!v || !n) return null;
   const tr = v.transform;
   const W = seq.settings.width;
@@ -58,11 +75,11 @@ function geometry(p: Project, seq: Sequence, clip: Clip, lt: number): Geometry |
       fy = H / nh;
     }
   }
-  const s = evalParam(tr.scale, lt, 100) / 100;
+  const s = (evalParam(tr.scale, lt, 100) / 100) * n.extraScale;
   const sx = fx * s * (evalParam(tr.scaleX, lt, 100) / 100) * (tr.flipH ? -1 : 1);
   const sy = fy * s * (evalParam(tr.scaleY, lt, 100) / 100) * (tr.flipV ? -1 : 1);
   const rot = ((evalParam(tr.rotation, lt, 0) + n.metaRot) * Math.PI) / 180;
-  const P: Pt = [evalParam(tr.x, lt, 0), evalParam(tr.y, lt, 0)];
+  const P: Pt = [evalParam(tr.x, lt, 0), evalParam(tr.y, lt, 0) + n.dy];
   const A: Pt = [evalParam(tr.anchorX, lt, 0), evalParam(tr.anchorY, lt, 0)];
   const crop = (q: Param) => Math.min(1, Math.max(0, evalParam(q, lt, 0) / 100));
   const l = -n.w / 2 + crop(tr.cropLeft) * n.w;
@@ -102,6 +119,17 @@ type Kind = 'move' | 'scale' | 'rotate';
 
 export function TransformOverlay({ rect }: { rect: { x: number; y: number; w: number; h: number } }) {
   const target = useTarget();
+  // Titles are measured with the bundled fonts; draw again once they are loaded.
+  const isTitle = target?.clip.type === 'text';
+  const [, fontsLoaded] = useState(0);
+  useEffect(() => {
+    if (!isTitle) return;
+    let live = true;
+    void loadTitleFonts().then(() => live && fontsLoaded((n) => n + 1));
+    return () => {
+      live = false;
+    };
+  }, [isTitle]);
   if (!target || rect.w <= 0) return null;
   const { seq, clip, geo, lt } = target;
   const dpr = window.devicePixelRatio || 1;

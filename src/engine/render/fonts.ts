@@ -1,6 +1,7 @@
 /**
  * Fonts for titles. Workers don't see the page's @font-face rules, so the bundled
- * IBM Plex families are registered on the worker's own FontFaceSet.
+ * IBM Plex families are registered on the worker's own FontFaceSet. The page registers
+ * them too, to measure titles the same way (TransformOverlay).
  */
 import f0 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-300-normal.woff2?url';
 import f1 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url';
@@ -41,9 +42,9 @@ const FACES: [string, string, string, string][] = [
 ];
 
 let loading: Promise<void> | null = null;
-export function loadWorkerFonts(): Promise<void> {
+export function loadTitleFonts(): Promise<void> {
   return (loading ??= (async () => {
-    const set = (self as unknown as { fonts?: FontFaceSet }).fonts;
+    const set = (self as unknown as { fonts?: FontFaceSet }).fonts ?? (typeof document !== 'undefined' ? document.fonts : undefined);
     if (!set) return;
     await Promise.all(
       FACES.map(async ([family, url, weight, style]) => {

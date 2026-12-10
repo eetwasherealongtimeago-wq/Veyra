@@ -9,7 +9,7 @@ import { registerAacEncoder } from '@mediabunny/aac-encoder';
 import type { Project } from '@core/model';
 import { FLICKS, frameDuration, type Rational, type Time } from '@core/time';
 import { Renderer } from './render/renderer';
-import { loadWorkerFonts } from './render/fonts';
+import { loadTitleFonts } from './render/fonts';
 
 /** Frames go to the encoder as I420 in this space, so files are tagged like the source video. */
 const REC709: VideoColorSpaceInit = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false };
@@ -74,7 +74,7 @@ async function run(job: ExportJob) {
   const canvas = new OffscreenCanvas(job.width, job.height);
   let renderer: Renderer | null = null;
   if (job.video || job.mode === 'raw') {
-    await loadWorkerFonts();
+    await loadTitleFonts();
     renderer = new Renderer(canvas);
     renderer.project = job.project;
     renderer.preferProxies = false;

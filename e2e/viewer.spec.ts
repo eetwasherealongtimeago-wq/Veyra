@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { launch, makeMedia, importMedia, appendToTimeline, clipCount } from './helpers';
+import { launch, makeMedia, importMedia, appendToTimeline, clipCount, menu } from './helpers';
 
 test('drags the selected clip in the program viewer to move, scale and rotate it', async () => {
   const media = makeMedia();
@@ -46,6 +46,35 @@ test('drags the selected clip in the program viewer to move, scale and rotate it
     // Each drag is one undo step.
     for (let i = 0; i < 3; i++) await v.win.keyboard.press('Control+z');
     expect(await transform()).toEqual({ x: 0, y: 0, scale: 100, rotation: 0 });
+    expect(v.errors).toEqual([]);
+  } finally {
+    await v.close();
+  }
+});
+
+test('outlines and moves a title in the program viewer, measured with its own font', async () => {
+  const v = await launch();
+  try {
+    await menu(v, 'Clip', 'Add title');
+    await expect.poll(() => clipCount(v)).toBe(1);
+    await v.win.locator('.inspector select').first().selectOption('IBM Plex Serif');
+    await v.win.evaluate(() => (window as any).__veyra.transports.program.seek(705600000));
+    await expect(v.win.locator('.xform-overlay')).toHaveCount(1);
+    // The page measures titles, so the bundled faces must be loaded there as in the render worker.
+    await expect
+      .poll(() => v.win.evaluate(() => [...(document.fonts as any)].some((f: FontFace) => f.family.replace(/"/g, '') === 'IBM Plex Serif' && f.status === 'loaded')))
+      .toBe(true);
+    const b = (await v.win.locator('.xform-body').boundingBox())!;
+    await v.win.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await v.win.mouse.down();
+    await v.win.mouse.move(b.x + b.width / 2 + 40, b.y + b.height / 2, { steps: 5 });
+    await v.win.mouse.up();
+    const x = await v.win.evaluate(() => {
+      const s = (window as any).__veyra.store.state;
+      const c: any = Object.values(s.sequences[s.activeSequenceId].clips)[0];
+      return c.video.transform.x.value;
+    });
+    expect(x).toBeGreaterThan(50);
     expect(v.errors).toEqual([]);
   } finally {
     await v.close();

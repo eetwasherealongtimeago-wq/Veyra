@@ -23,8 +23,28 @@ function ease(x: number) {
   return 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 }
 
-/** Render text at `scale` (preview scale) for local time `lt` within a clip of `duration`. */
-export function renderText(style: TextStyle, scale: number, lt: Time, duration: Time): TextRender {
+export interface TextLayout {
+  /** Layer size in pixels at the given scale, including the margin for outline, shadow and background. */
+  width: number;
+  height: number;
+  /** Animation state at the given time. */
+  opacity: number;
+  dy: number;
+  scale: number;
+  px: number;
+  lines: string[];
+  widths: number[];
+  textW: number;
+  lineH: number;
+  margin: number;
+  pad: number;
+  stroke: number;
+  visibleChars: number;
+  hasBackground: boolean;
+}
+
+/** Measure a title at `scale` (preview scale) for local time `lt` within a clip of `duration`. */
+export function layoutText(style: TextStyle, scale: number, lt: Time, duration: Time): TextLayout {
   const px = Math.max(1, style.size * scale);
   const ctx = measureCanvas.getContext('2d')!;
   ctx.font = fontString(style, px);
@@ -82,6 +102,12 @@ export function renderText(style: TextStyle, scale: number, lt: Time, duration: 
   const margin = Math.ceil(pad + stroke + shadowExtent + 2);
   const w = Math.ceil(textW + margin * 2);
   const h = Math.ceil(lineH * lines.length + margin * 2);
+  return { width: w, height: h, opacity, dy, scale: sc, px, lines, widths, textW, lineH, margin, pad, stroke, visibleChars, hasBackground };
+}
+
+/** Render text at `scale` (preview scale) for local time `lt` within a clip of `duration`. */
+export function renderText(style: TextStyle, scale: number, lt: Time, duration: Time): TextRender {
+  const { width: w, height: h, opacity, dy, scale: sc, px, lines, widths, textW, lineH, margin, pad, stroke, visibleChars, hasBackground } = layoutText(style, scale, lt, duration);
   const canvas = new OffscreenCanvas(w, h);
   const c = canvas.getContext('2d')!;
   c.font = fontString(style, px);
