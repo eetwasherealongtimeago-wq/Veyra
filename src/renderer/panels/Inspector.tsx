@@ -4,6 +4,7 @@ import type { Draft } from 'immer';
 import type { Clip, Effect, MediaItem, Param, Sequence, TextStyle, Transition, BlendMode, FitMode, Interp } from '@core/model';
 import { EFFECTS, EFFECT_MAP, BLEND_MODES, TRANSITIONS, type ParamSpec } from '@core/effects';
 import { createEffect } from '@core/effects';
+import { isVisibleColor, parseColor, toHex } from '@core/color';
 import { evalParam, evalAny, isAnimated, setParamAt, toggleAnimation, removeKeyAt } from '@core/params';
 import { FLICKS, formatTimecode, frameDuration, rateLabel, formatDuration, type Time } from '@core/time';
 import { fixTransitions, clipEnd } from '@core/timeline';
@@ -320,6 +321,12 @@ function SpeedProps({ seq, clips, primary, media }: { seq: Sequence; clips: Clip
   );
 }
 
+/** The same colour with a new alpha; showing a hidden colour uses `a`, an already visible one keeps its alpha. */
+function withAlpha(value: string, a: number): string {
+  const c = parseColor(value) ?? { r: 0, g: 0, b: 0, a: 0 };
+  return toHex({ ...c, a: a > 0 && c.a > 0 ? c.a : a });
+}
+
 const FONTS = ['IBM Plex Sans', 'IBM Plex Sans Condensed', 'IBM Plex Serif', 'IBM Plex Mono', 'Arial', 'Helvetica', 'Georgia', 'Times New Roman', 'Verdana', 'Courier New', 'Impact'];
 
 function TextProps({ seq, clip }: { seq: Sequence; clip: Clip }) {
@@ -376,8 +383,8 @@ function TextProps({ seq, clip }: { seq: Sequence; clip: Clip }) {
           <NumberField value={t.shadowY} min={-100} max={100} onChange={(v) => set('shadowY', v)} title="Y" />
         </Row>
         <Row label="Background">
-          <ColorField value={t.background || '#00000000'} onChange={(v) => set('background', v, true)} />
-          <Checkbox label="Show" checked={!!t.background && !t.background.endsWith('00')} onChange={(v) => set('background', v ? '#000000b0' : '')} />
+          <ColorField value={t.background} onChange={(v) => set('background', v, true)} />
+          <Checkbox label="Show" checked={isVisibleColor(t.background)} onChange={(v) => set('background', withAlpha(t.background, v ? 0.7 : 0))} />
         </Row>
         <Row label="Padding">
           <NumberField value={t.backgroundPadding} min={0} max={200} unit=" px" onChange={(v) => set('backgroundPadding', v)} />

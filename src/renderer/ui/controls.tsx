@@ -1,6 +1,7 @@
 /** Small, dense controls. Everything is keyboard reachable and scrubbable where numeric. */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, type ButtonHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
+import { parseColor, toHex } from '@core/color';
 import { Icon } from './Icon';
 import { store } from '../state/project';
 import { keyLabel } from '../services/commands';
@@ -299,12 +300,22 @@ export function Slider({ value, min, max, onChange, defaultValue, step, classNam
   );
 }
 
+/** Colour picker showing hex. Picking a colour keeps the current alpha, or makes a transparent colour opaque. */
 export function ColorField({ value, onChange, title }: { value: string; onChange: (v: string) => void; title?: string }) {
+  const c = parseColor(value) ?? { r: 0, g: 0, b: 0, a: 1 };
+  const hex = toHex(c);
   return (
     <label className="colorfield" title={title}>
-      <span className="swatch" style={{ background: value }} />
-      <input type="color" value={value.slice(0, 7)} onChange={(e) => onChange(e.target.value)} />
-      <span className="tnum">{value.toUpperCase()}</span>
+      <span className="swatch" style={{ background: hex }} />
+      <input
+        type="color"
+        value={hex.slice(0, 7)}
+        onChange={(e) => {
+          const picked = parseColor(e.target.value);
+          if (picked) onChange(toHex({ ...picked, a: c.a > 0 ? c.a : 1 }));
+        }}
+      />
+      <span className="tnum">{hex.toUpperCase()}</span>
     </label>
   );
 }

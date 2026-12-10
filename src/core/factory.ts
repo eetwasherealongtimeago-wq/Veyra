@@ -178,7 +178,7 @@ export function defaultTextStyle(text = 'Title'): TextStyle {
     tracking: 0,
     strokeColor: '#000000',
     strokeWidth: 0,
-    shadowColor: 'rgba(0,0,0,0.5)',
+    shadowColor: '#00000080',
     shadowBlur: 0,
     shadowX: 0,
     shadowY: 0,

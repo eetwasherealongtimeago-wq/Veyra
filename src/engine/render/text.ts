@@ -1,4 +1,5 @@
 /** Title rendering with Canvas 2D (works in workers via OffscreenCanvas). */
+import { isVisibleColor } from '@core/color';
 import type { TextStyle } from '@core/model';
 import { FLICKS, type Time } from '@core/time';
 
@@ -74,7 +75,8 @@ export function renderText(style: TextStyle, scale: number, lt: Time, duration: 
   }
   const widths = lines.map((l) => ctx.measureText(l).width);
   const textW = Math.max(1, ...widths);
-  const pad = style.background !== 'transparent' ? style.backgroundPadding * scale : 0;
+  const hasBackground = isVisibleColor(style.background);
+  const pad = hasBackground ? style.backgroundPadding * scale : 0;
   const stroke = style.strokeWidth * scale;
   const shadowExtent = Math.abs(style.shadowBlur * scale) * 2 + Math.max(Math.abs(style.shadowX), Math.abs(style.shadowY)) * scale;
   const margin = Math.ceil(pad + stroke + shadowExtent + 2);
@@ -85,7 +87,7 @@ export function renderText(style: TextStyle, scale: number, lt: Time, duration: 
   c.font = fontString(style, px);
   (c as unknown as { letterSpacing: string }).letterSpacing = `${style.tracking * scale}px`;
   c.textBaseline = 'middle';
-  if (style.background !== 'transparent') {
+  if (hasBackground) {
     c.fillStyle = style.background;
     const r = style.backgroundRadius * scale;
     const bx = margin - pad;
