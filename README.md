@@ -64,7 +64,7 @@ npm run build && npx playwright test   # end-to-end tests (Linux needs xvfb-run)
 node scripts/fetch-ffmpeg.mjs && npm run dist   # packages for this platform into dist/
 ```
 
-To publish a release, set the version in `package.json`, add a section to `CHANGELOG.md`, and push a tag `v<version>`. The release workflow builds macOS (arm64, x64) and Windows packages, installs each with its install script, runs the app's self-test, and publishes the files with `SHA256SUMS.txt`. A tag with a hyphen (`v0.3.0-beta.1`) is published as a pre-release for the beta channel.
+To publish a release, set the version in `package.json` and add a section to `CHANGELOG.md`. Then either push a tag `v<version>`, or open the Actions tab on GitHub, choose release and Run workflow, which creates the tag once the packages pass. The release workflow builds macOS (arm64, x64) and Windows packages, installs each with its install script, runs the app's self-test, and publishes the files with `SHA256SUMS.txt`. A tag with a hyphen (`v0.3.0-beta.1`) is published as a pre-release for the beta channel.
 
 One-click "Sign in with GitHub" needs an OAuth app: register one (free, with device flow enabled) under your GitHub account's Developer settings and set its client ID as the repository variable `VEYRA_GITHUB_CLIENT_ID`. Without it, sign-in uses a personal access token.
 

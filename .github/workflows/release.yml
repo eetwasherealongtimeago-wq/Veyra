@@ -1,9 +1,12 @@
-# Push a tag like v0.2.0 (matching package.json) to publish a release.
-# Tags with a hyphen (v0.3.0-beta.1) are published as pre-releases (the Beta channel).
+# Publishes the version in package.json. Either push a tag like v0.2.0 (it must match
+# package.json), or run this workflow from the Actions tab: it then creates the tag on the
+# commit it ran on, once every package has installed and passed its self-test.
+# Versions with a hyphen (0.3.0-beta.1) are published as pre-releases (the Beta channel).
 name: release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -11,12 +14,21 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-      - name: Tag matches package.json
+      - name: Tag for this version
+        id: tag
         run: |
           v=$(node -p "require('./package.json').version")
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version $v"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version $v"; exit 1; }
+          elif git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then
+            echo "v$v is already released. Raise the version in package.json and add it to CHANGELOG.md first."
+            exit 1
+          fi
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
 
   package:
     needs: check
@@ -25,10 +37,12 @@ jobs:
       retention-days: 30
 
   publish:
-    needs: package
+    needs: [check, package]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -46,7 +60,7 @@ jobs:
           cat SHA256SUMS.txt
       - name: Release notes
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="${TAG#v}"
           # The section for this version in CHANGELOG.md, up to the next "## " heading.
           awk -v v="$v" '$0 ~ "^## \\[?"v"\\]?" {on=1; next} on && /^## / {exit} on {print}' CHANGELOG.md > notes.md || true
           [ -s notes.md ] || echo "Veyra $v" > notes.md
@@ -69,5 +83,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre=""
-          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" release/* --title "Veyra ${GITHUB_REF_NAME#v}" --notes-file notes.md $pre --verify-tag
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          # A pushed tag must already exist; a run from the Actions tab creates it on this commit.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then where="--verify-tag"; else where="--target $GITHUB_SHA"; fi
+          gh release create "$TAG" release/* --title "Veyra ${TAG#v}" --notes-file notes.md $pre $where

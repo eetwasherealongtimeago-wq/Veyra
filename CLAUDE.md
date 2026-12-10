@@ -30,4 +30,4 @@ Electron video editor (Windows, macOS). GPL-3.0. No server: accounts, telemetry 
 
 ## Releases
 
-Version in `package.json`, a `## <version>` section in `CHANGELOG.md`, then tag `v<version>`. `release.yml` packages (via `package.yml`), installs with `install.sh`/`install.ps1`, self-tests, and publishes assets named `Veyra-<v>-mac-<arch>.zip`, `Veyra-<v>-win-x64-setup.exe` plus `SHA256SUMS.txt`; the updater and install scripts depend on those names. macOS builds are ad-hoc signed only (no Apple account, no notarization).
+Version in `package.json`, a `## <version>` section in `CHANGELOG.md`, then tag `v<version>` or run `release.yml` from the Actions tab (it creates the tag after packaging passes). `release.yml` packages (via `package.yml`), installs with `install.sh`/`install.ps1`, self-tests, and publishes assets named `Veyra-<v>-mac-<arch>.zip`, `Veyra-<v>-win-x64-setup.exe` plus `SHA256SUMS.txt`; the updater and install scripts depend on those names. macOS builds are ad-hoc signed only (no Apple account, no notarization).
