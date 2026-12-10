@@ -1,12 +1,19 @@
 # Publishes the version in package.json. Either push a tag like v0.2.0 (it must match
 # package.json), or run this workflow from the Actions tab: it then creates the tag on the
 # commit it ran on, once every package has installed and passed its self-test.
+# When GitHub has no Apple Silicon runner free, tick "Build the Apple Silicon version on an
+# Intel Mac" in Run workflow: that build is then checked but not started before publishing.
 # Versions with a hyphen (0.3.0-beta.1) are published as pre-releases (the Beta channel).
 name: release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      arm64-on-intel:
+        description: Build the Apple Silicon version on an Intel Mac, so it doesn't wait for an Apple Silicon one. Its self-test then runs when it's installed, not before publishing.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,6 +42,7 @@ jobs:
     uses: ./.github/workflows/package.yml
     with:
       retention-days: 30
+      arm64-on-intel: ${{ inputs.arm64-on-intel == true }}
 
   publish:
     needs: [check, package]

@@ -7,6 +7,13 @@ on:
       retention-days:
         type: number
         default: 7
+      # Builds mac-arm64 on an Intel runner when GitHub has no Apple Silicon runner free.
+      # The app can't start there, so its self-test is replaced by checks that every
+      # binary is arm64 and the signature verifies; install.sh runs the self-test on the
+      # user's Mac when it's installed.
+      arm64-on-intel:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,7 +24,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, target: mac-arm64, builder: --mac --arm64 }
+          - os: ${{ inputs.arm64-on-intel && 'macos-15-intel' || 'macos-15' }}
+            target: mac-arm64
+            builder: --mac --arm64
           # GitHub's Intel macOS runners are VMs without a GPU, and SwiftShader's Vulkan
           # backend can't start there, so WebGL2 is unavailable on that runner only.
           # Every other self-test check still has to pass. (Real Intel Macs that run
@@ -27,6 +36,8 @@ jobs:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      CROSS: ${{ inputs.arm64-on-intel && matrix.target == 'mac-arm64' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,7 +61,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Install with install.sh and self-test (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && env.CROSS != 'true'
         shell: bash
         run: |
           zip=$(ls dist/Veyra-*-mac-*.zip)
@@ -65,6 +76,27 @@ jobs:
             const failures = r.failures.filter((f) => !(process.env.NO_GPU === "true" && f === "WebGL2 unavailable"));
             if (failures.length) { console.error("Self-test failed:", failures.join("; ")); process.exit(1); }
             if (!r.ok) console.log("::warning::No GPU on this runner: WebGL2 unavailable (expected here)");'
+
+      - name: Install with install.sh and check the Apple Silicon build (on Intel)
+        if: runner.os == 'macOS' && env.CROSS == 'true'
+        shell: bash
+        run: |
+          zip=$(ls dist/Veyra-*-mac-arm64.zip)
+          echo "Installing $zip (its start-up check can't run on Intel, so install.sh warns about it)"
+          VEYRA_ZIP="$zip" VEYRA_ZIP_SHA256="$(shasum -a 256 "$zip" | awk '{print $1}')" VEYRA_INSTALL_DIR="$RUNNER_TEMP/Applications" VEYRA_NO_OPEN=1 sh install.sh
+          app="$RUNNER_TEMP/Applications/Veyra.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          checked=0; wrong=""
+          while IFS= read -r -d '' f; do
+            file -b "$f" | grep -q '^Mach-O' || continue
+            checked=$((checked + 1))
+            a=$(lipo -archs "$f")
+            [ "$a" = arm64 ] || wrong="$wrong\n  $f: $a"
+          done < <(find "$app" -type f -print0)
+          echo "$checked Mach-O files checked"
+          [ "$checked" -ge 3 ] || { echo "::error::Expected the app, ffmpeg and ffprobe at least; found $checked Mach-O files"; exit 1; }
+          [ -z "$wrong" ] || { printf "::error::Not arm64:$wrong\n"; exit 1; }
+          echo "::warning::The Apple Silicon build was made on an Intel runner, so its self-test didn't run before publishing. install.sh runs it when Veyra is installed."
 
       - name: Install with install.ps1 and self-test (Windows)
         if: runner.os == 'Windows'

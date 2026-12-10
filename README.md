@@ -76,7 +76,7 @@ node scripts/fetch-ffmpeg.mjs && npm run dist   # packages for this platform int
 
 ### Publishing a release
 
-Set the version in `package.json` and add a section to `CHANGELOG.md`. Then either push a tag `v<version>`, or open the Actions tab on GitHub, choose release and Run workflow, which creates the tag once the packages pass. The release workflow builds macOS (arm64, x64) and Windows packages, installs each with its install script, runs the app's self-test, and publishes the files with `SHA256SUMS.txt`. A tag with a hyphen (`v0.3.0-beta.1`) is published as a pre-release for the beta channel.
+Set the version in `package.json` and add a section to `CHANGELOG.md`. Then either push a tag `v<version>`, or open the Actions tab on GitHub, choose release and Run workflow, which creates the tag once the packages pass. The release workflow builds macOS (arm64, x64) and Windows packages, installs each with its install script, runs the app's self-test, and publishes the files with `SHA256SUMS.txt`. A tag with a hyphen (`v0.3.0-beta.1`) is published as a pre-release for the beta channel. If GitHub has no Apple Silicon runner free and the macOS arm64 build sits in the queue, tick **Build the Apple Silicon version on an Intel Mac** under Run workflow: that build is then checked for the right architecture and signature but not started before publishing, and the install script runs its self-test when it's installed.
 
 One-click "Sign in with GitHub" needs an OAuth app: register one (free, with device flow enabled) under your GitHub account's Developer settings and set its client ID as the repository variable `VEYRA_GITHUB_CLIENT_ID`. Without it, sign-in uses a personal access token.
 
