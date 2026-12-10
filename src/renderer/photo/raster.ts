@@ -82,6 +82,17 @@ export function detachEngine(e: RasterEngine) {
 
 async function sendFull(x: Entry, to: Iterable<RasterEngine> = engines) {
   for (const e of to) e.setRaster(x.id, x.width, x.height, await createImageBitmap(x.canvas, { premultiplyAlpha: 'premultiply' }));
+  changed(x.id);
+}
+
+const listeners = new Set<(id: string) => void>();
+/** Called whenever a raster's pixels change (thumbnails). */
+export function onRasterChange(fn: (id: string) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+function changed(id: string) {
+  for (const f of listeners) f(id);
 }
 
 /** Send a changed rectangle of a raster to every viewer. */
@@ -91,6 +102,7 @@ export async function pushRect(id: string, r: Rect) {
   const c = clampRect(r, x.width, x.height);
   if (!c) return;
   for (const e of engines) e.patchRaster(id, c.x, c.y, await createImageBitmap(x.canvas, c.x, c.y, c.w, c.h, { premultiplyAlpha: 'premultiply' }));
+  changed(id);
 }
 
 export function clampRect(r: Rect, w: number, h: number): Rect | null {

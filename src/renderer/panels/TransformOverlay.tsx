@@ -157,6 +157,8 @@ export function TransformOverlay({ rect }: { rect: { x: number; y: number; w: nu
     const start: Pt = [e.clientX, e.clientY];
     const tr = clip.video!.transform;
     const t0 = { x: evalParam(tr.x, lt, 0), y: evalParam(tr.y, lt, 0), scale: evalParam(tr.scale, lt, 100), rotation: evalParam(tr.rotation, lt, 0) };
+    // A photo layer's mask moves with it.
+    const m0 = clip.video!.mask ? { x: clip.video!.mask.x ?? 0, y: clip.video!.mask.y ?? 0 } : null;
     let gesture: string | null = null;
     const move = (ev: PointerEvent) => {
       if (!gesture) {
@@ -190,6 +192,11 @@ export function TransformOverlay({ rect }: { rect: { x: number; y: number; w: nu
         const t = c?.video?.transform;
         if (!t) return;
         for (const [key, v] of Object.entries(set) as [keyof typeof set, number][]) setParamAt(t[key], lt, v, 'linear', frame / 2);
+        const mk = c.video!.mask;
+        if (mk && m0 && set.x !== undefined && set.y !== undefined) {
+          mk.x = m0.x + set.x - t0.x;
+          mk.y = m0.y + set.y - t0.y;
+        }
       });
     };
     const up = () => {

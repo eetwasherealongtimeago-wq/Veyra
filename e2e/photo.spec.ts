@@ -40,20 +40,23 @@ test('photo mode: canvas, layers, blend and opacity, export with transparency, s
     await v.win.screenshot({ path: join(dir, 'photo-home.png') });
     await home.locator('.btn-primary', { hasText: 'Create' }).click();
 
-    // The photo workspace: layers, canvas, inspector; no timeline or layout tabs.
+    // The photo workspace: tools, canvas, properties and layers; no timeline, and its own workspaces.
     await expect(v.win.locator('.layers')).toBeVisible();
+    await expect(v.win.locator('.ptools')).toBeVisible();
     await expect(v.win.locator('.timeline')).toHaveCount(0);
-    await expect(v.win.locator('.tb-layouts')).toHaveCount(0);
+    await expect(v.win.locator('.tb-layouts button')).toHaveText(['Edit', 'Develop']);
     await expect(v.win.locator('.layers .canvas-row')).toContainText('640 × 360');
     await expect(v.win.locator('.statusbar')).toContainText('640×360 px');
     const state = () => v.win.evaluate(() => (window as any).__veyra.store.state);
     expect((await state()).mode).toBe('photo');
 
-    // Add the image (fits as is, centred), then text with T, then a fill from the panel.
+    // Add the image (fits as is, centred), then text with the text tool, then a fill from the panel.
     await stubOpen(v.app, [red]);
     await v.win.keyboard.press('Control+i');
     await expect(v.win.locator('.layers-list .layer-row:not(.canvas-row)')).toHaveCount(1);
     await v.win.keyboard.press('t');
+    await v.win.locator('.pc-stage').click();
+    await expect(v.win.locator('.inspector .insp-textarea')).toBeFocused();
     await v.win.locator('.layers-foot [aria-label="Add color fill"]').click();
     await expect.poll(() => layerNames(v)).toEqual(['Color fill', 'Text', 'red']);
 

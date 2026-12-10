@@ -10,7 +10,7 @@ import type { Project, Sequence } from '@core/model';
 import { FLICKS, frameDuration, timeToFrame, type Time } from '@core/time';
 import { sequenceDuration } from '@core/timeline';
 import { Renderer } from './render/renderer';
-import type { FromWorker, ScopeKind, ToWorker, ViewState } from './protocol';
+import type { FromWorker, GrabOnly, ScopeKind, ToWorker, ViewState } from './protocol';
 
 enablePatches();
 
@@ -179,10 +179,31 @@ function invalidate() {
   schedule();
 }
 
-async function grab(id: number, t: Time, width: number, sequenceId?: string) {
+/** A copy of a sequence holding only some clips, over transparency (see GrabOnly). */
+function onlyClips(seq: Sequence, only: GrabOnly): Sequence {
+  const keep = new Set(only.clips);
+  const clips: Sequence['clips'] = {};
+  for (const id of keep) {
+    const c = seq.clips[id];
+    if (!c) continue;
+    clips[id] = only.neutral && c.video ? { ...c, video: { ...c.video, opacity: { value: 100 }, blendMode: 'normal', mask: only.keepMasks ? c.video.mask : undefined } } : c;
+  }
+  const tracks = new Set(Object.values(clips).map((c) => c.trackId));
+  return {
+    ...seq,
+    settings: { ...seq.settings, background: '#00000000' },
+    videoTracks: seq.videoTracks.filter((t) => tracks.has(t.id)).map((t) => ({ ...t, muted: false })),
+    audioTracks: [],
+    clips,
+    transitions: {},
+  };
+}
+
+async function grab(id: number, t: Time, width: number, sequenceId?: string, only?: GrabOnly) {
   if (!renderer || !project) return post({ type: 'grab', id, bitmap: null, error: 'not ready' });
-  const seq = sequenceId ? project.sequences[sequenceId] : currentSeq();
-  if (!seq) return post({ type: 'grab', id, bitmap: null, error: 'no sequence' });
+  const base = sequenceId ? project.sequences[sequenceId] : currentSeq();
+  if (!base) return post({ type: 'grab', id, bitmap: null, error: 'no sequence' });
+  const seq = only ? onlyClips(base, only) : base;
   try {
     const wasPlaying = renderer.playing;
     renderer.playing = true;
@@ -283,18 +304,21 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
         invalidate();
         break;
       case 'grab':
-        void grab(msg.id, msg.t, msg.width, msg.sequenceId);
+        void grab(msg.id, msg.t, msg.width, msg.sequenceId, msg.only);
         break;
       case 'raster':
         renderer?.setRaster(msg.id, msg.width, msg.height, msg.bitmap);
         msg.bitmap?.close();
+        invalidate();
         break;
       case 'rasterPatch':
         renderer?.patchRaster(msg.id, msg.x, msg.y, msg.bitmap);
         msg.bitmap.close();
+        invalidate();
         break;
       case 'rasterDrop':
         renderer?.dropRaster(msg.id);
+        invalidate();
         break;
       case 'maskPreview':
         maskPreview = { clipId: msg.clipId, nodeId: msg.nodeId };

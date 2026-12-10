@@ -327,7 +327,7 @@ function Wheel({ label, value, onChange }: { label: string; value: RGBY; onChang
 type CurveKey = 'master' | 'r' | 'g' | 'b' | 'hueVsHue' | 'hueVsSat' | 'lumVsSat';
 const CURVE_COLORS: Record<CurveKey, string> = { master: '#e6e6e6', r: '#e0605a', g: '#5ec27a', b: '#5f8fe6', hueVsHue: '#e6e6e6', hueVsSat: '#e6e6e6', lumVsSat: '#e6e6e6' };
 
-function CurvesEditor({ node, edit, gesture }: { node: GradeNode; edit: (label: string, fn: (n: Draft<GradeNode>) => void, gesture?: string) => void; gesture: string }) {
+export function CurvesEditor({ node, edit, gesture }: { node: GradeNode; edit: (label: string, fn: (n: Draft<GradeNode>) => void, gesture?: string) => void; gesture: string }) {
   const [key, setKey] = useState<CurveKey>('master');
   const ref = useRef<HTMLCanvasElement>(null);
   const isHue = key === 'hueVsHue' || key === 'hueVsSat' || key === 'lumVsSat';

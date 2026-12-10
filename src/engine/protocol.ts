@@ -15,6 +15,17 @@ export interface ViewState {
   quality: Quality;
 }
 
+/**
+ * Render only some layers (clip ids) over a transparent background. `neutral` renders them at
+ * full opacity, normal blending and without masks: what a layer's own pixels look like.
+ */
+export interface GrabOnly {
+  clips: string[];
+  neutral?: boolean;
+  /** With neutral: keep layer masks (applying a mask to the pixels). */
+  keepMasks?: boolean;
+}
+
 export type ToWorker =
   | { type: 'init'; canvas: OffscreenCanvas; id: string }
   | { type: 'project'; project: Project }
@@ -28,7 +39,7 @@ export type ToWorker =
   | { type: 'scopes'; kinds: ScopeKind[] }
   | { type: 'proxies'; prefer: boolean }
   | { type: 'resetMedia'; path?: string }
-  | { type: 'grab'; id: number; t: Time; width: number; sequenceId?: string }
+  | { type: 'grab'; id: number; t: Time; width: number; sequenceId?: string; only?: GrabOnly }
   | { type: 'maskPreview'; clipId: string | null; nodeId: string | null }
   | { type: 'raster'; id: string; width: number; height: number; bitmap: ImageBitmap | null }
   | { type: 'rasterPatch'; id: string; x: number; y: number; bitmap: ImageBitmap }

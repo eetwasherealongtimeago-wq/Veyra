@@ -46,6 +46,8 @@ export type Dialog =
   | { kind: 'uninstall' }
   | { kind: 'canvas' }
   | { kind: 'exportImage' }
+  | { kind: 'imageSize' }
+  | { kind: 'selectModify'; op: 'expand' | 'contract' | 'feather' | 'border' }
   | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }

@@ -2,7 +2,7 @@
 import { useEffect, useState, lazy, Suspense } from 'react';
 import { useEditor, dismissToast, type Layout } from '../state/editor';
 import { useProject, store } from '../state/project';
-import { useSettings, setSettings } from '../state/settings';
+import { useSettings } from '../state/settings';
 import { COMMAND_MAP, menusFor, isMac, keysFor, runCommand, nativeMenuSpec } from '../services/commands';
 import { MenuHost, TooltipHost, Split, IconButton, showMenu, cx, type MenuItem } from '../ui/controls';
 import { gpuInfo, SOFTWARE_TIP } from '../services/gpu';
@@ -15,7 +15,8 @@ import { Meters } from '../panels/Meters';
 import { Dialogs } from './Dialogs';
 import { CommandPalette } from './CommandPalette';
 import { Home } from './Home';
-import { LayersPanel } from '../panels/Layers';
+import { PhotoStatus, PhotoWorkspace, PhotoWorkspaces } from '../photo/PhotoWorkspace';
+import { useSizes } from './sizes';
 import { TranscriptPanel } from '../panels/Transcript';
 import logo from '../assets/logo.svg';
 
@@ -61,37 +62,6 @@ export function App() {
       <MenuHost />
       <TooltipHost />
     </div>
-  );
-}
-
-function useSizes(key: string, def: number[]): [number[], (s: number[]) => void] {
-  const stored = useSettings((s) => s.layoutSizes[key]);
-  const [local, setLocal] = useState<number[] | null>(null);
-  const sizes = local ?? (stored && stored.length === def.length ? stored : def);
-  return [
-    sizes,
-    (s) => {
-      setLocal(s);
-      setSettings({ layoutSizes: { ...useSettings.getState().layoutSizes, [key]: s } });
-    },
-  ];
-}
-
-/** Photo projects: layers, canvas and layer settings side by side, with color across the bottom. */
-function PhotoWorkspace() {
-  const [rows, setRows] = useSizes('photo:rows', [0.66, 0.34]);
-  const [cols, setCols] = useSizes('photo:cols', [0.2, 0.56, 0.24]);
-  return (
-    <Split dir="col" sizes={rows} onSizes={setRows} min={160}>
-      <Split dir="row" sizes={cols} onSizes={setCols} min={220}>
-        <LayersPanel />
-        <Viewer id="program" photo />
-        <Inspector />
-      </Split>
-      <Suspense fallback={<div className="panel" />}>
-        <ColorPanel />
-      </Suspense>
-    </Split>
   );
 }
 
@@ -251,6 +221,7 @@ function TitleBar() {
       </div>
       {!home && (
         <>
+          {photo && <PhotoWorkspaces />}
           {!photo && <nav className="tb-layouts" aria-label="Layouts">
             {LAYOUTS.map((l) => (
               <button key={l.value} type="button" className={cx(layout === l.value && 'on')} data-tip={`${l.label} layout\u0000${keysFor(l.cmd)[0] ?? ''}`} onClick={() => useEditor.setState({ layout: l.value })}>
@@ -336,11 +307,12 @@ function StatusBar() {
           {stats.fps.toFixed(1)} fps{stats.dropped > 0 ? `, ${stats.dropped} dropped` : ''}
         </span>
       )}
-      {stats && stats.scale < 1 && (
+      {stats && stats.scale < 1 && !photo && (
         <span className="sb-item" data-tip="Preview is rendering at reduced resolution to keep playback smooth">
           {Math.round(stats.scale * 100)}% preview
         </span>
       )}
+      {photo && <PhotoStatus />}
       {seq && (
         <span className="sb-item tnum">
           {seq.width}×{seq.height}

@@ -2,7 +2,7 @@
 import type { Patch } from 'immer';
 import type { Project } from '@core/model';
 import type { Time } from '@core/time';
-import type { FromWorker, ScopeKind, ToWorker, ViewState, WorkerStats } from './protocol';
+import type { FromWorker, GrabOnly, ScopeKind, ToWorker, ViewState, WorkerStats } from './protocol';
 
 export class EngineClient {
   private worker: Worker;
@@ -109,11 +109,11 @@ export class EngineClient {
   maskPreview(clipId: string | null, nodeId: string | null) {
     this.send({ type: 'maskPreview', clipId, nodeId });
   }
-  grab(t: Time, width: number, sequenceId?: string): Promise<ImageBitmap | null> {
+  grab(t: Time, width: number, sequenceId?: string, only?: GrabOnly): Promise<ImageBitmap | null> {
     const id = this.nextGrab++;
     return new Promise((resolve) => {
       this.grabs.set(id, resolve);
-      this.send({ type: 'grab', id, t, width, sequenceId });
+      this.send({ type: 'grab', id, t, width, sequenceId, only });
     });
   }
   /** Photo rasters: the whole raster (null to just allocate), a changed rectangle, or removal. */

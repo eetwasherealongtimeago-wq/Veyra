@@ -2,16 +2,21 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { canvas, layers, TRANSPARENT, type Layer } from '@core/photo';
 import { BLEND_MODES } from '@core/effects';
-import type { BlendMode, MediaItem } from '@core/model';
+import type { BlendMode, MediaItem, RasterRef } from '@core/model';
 import { actSeq, useProject } from '../state/project';
 import { useEditor } from '../state/editor';
-import { addAdjustmentLayer, addFillLayer, addImageLayers, addTextLayer, deleteSelectedLayer, duplicateSelectedLayer, moveLayerToIndex, moveSelectedLayer, renameLayerTo, setLayerLocked, setLayerVisible } from '../services/photo';
+import { addAdjustmentLayer, addFillLayer, addImageLayers, addPixelLayer, addTextLayer, deleteSelectedLayer, duplicateSelectedLayer, moveLayerToIndex, moveSelectedLayer, renameLayerTo, setLayerLocked, setLayerVisible } from '../services/photo';
+import { entry, onRasterChange } from '../photo/raster';
+import { usePhoto } from '../photo/state';
+import { addMask, deleteMask, selectLayerPixels, selectMaskPixels, setMask } from '../photo/ops';
+import * as selectionStore from '../photo/selection';
 import { keysFor } from '../services/commands';
 import { IconButton, NumberField, Select, cx, contextMenu, showMenu, type MenuItem } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { thumbAt, onCacheUpdate } from './timeline/cache';
 
 export const addLayerMenu = (): MenuItem[] => [
+  { label: 'Empty layer', icon: 'brush', keys: keysFor('layer.newPixel')[0], run: addPixelLayer },
   { label: 'Image…', icon: 'image', keys: keysFor('layer.addImage')[0], run: () => void addImageLayers() },
   { label: 'Text', icon: 'text', keys: keysFor('layer.addText')[0], run: addTextLayer },
   { label: 'Color fill', icon: 'palette', run: () => addFillLayer() },
@@ -86,10 +91,17 @@ export function LayersPanel() {
         {seq && <CanvasRow width={seq.settings.width} height={seq.settings.height} background={seq.settings.background} />}
       </div>
       <div className="layers-foot">
+        <IconButton icon="plus" tip="New empty layer" keys={keysFor('layer.newPixel')[0]} onClick={addPixelLayer} />
         <IconButton icon="image" tip="Add image" keys={keysFor('layer.addImage')[0]} onClick={() => void addImageLayers()} />
         <IconButton icon="text" tip="Add text" keys={keysFor('layer.addText')[0]} onClick={addTextLayer} />
         <IconButton icon="palette" tip="Add color fill" onClick={() => addFillLayer()} />
         <IconButton icon="adjust" tip="Add adjustment layer" onClick={addAdjustmentLayer} />
+        <IconButton
+          icon="mask"
+          tip={v?.mask ? 'Delete layer mask' : 'Add layer mask (from the selection, if there is one)'}
+          disabled={!sel?.clip?.video}
+          onClick={() => (v?.mask ? deleteMask() : addMask())}
+        />
         <span className="grow" />
         <IconButton icon="chevronUp" tip="Move layer up" keys={keysFor('layer.up')[0]} disabled={!sel} onClick={() => moveSelectedLayer(1)} />
         <IconButton icon="chevronDown" tip="Move layer down" keys={keysFor('layer.down')[0]} disabled={!sel} onClick={() => moveSelectedLayer(-1)} />
@@ -104,7 +116,15 @@ function LayerRow({ layer, selected, dropBefore, onDragOverRow, onDrop }: { laye
   const { track, clip } = layer;
   const [editing, setEditing] = useState(false);
   const media = useProject((p) => (clip?.mediaId ? p.media[clip.mediaId] : undefined));
-  const select = () => clip && useEditor.setState({ selection: [clip.id], selectedTransition: null });
+  const target = usePhoto((s) => s.target);
+  const hasMask = !!clip?.video?.mask;
+  const select = () => {
+    if (!clip) return;
+    const was = useEditor.getState().selection[0];
+    useEditor.setState({ selection: [clip.id], selectedTransition: null });
+    // another layer: paint on its pixels unless its mask is picked
+    if (was !== clip.id) usePhoto.setState({ target: 'pixels' });
+  };
   return (
     <div
       className={cx('layer-row', selected && 'on', track.muted && 'hidden-layer', dropBefore && 'drop-before')}
@@ -133,6 +153,15 @@ function LayerRow({ layer, selected, dropBefore, onDragOverRow, onDrop }: { laye
           { label: track.muted ? 'Show' : 'Hide', run: () => setLayerVisible(track.id, track.muted) },
           { label: track.locked ? 'Unlock' : 'Lock', run: () => setLayerLocked(track.id, !track.locked) },
           { separator: true },
+          ...(clip?.video
+            ? hasMask
+              ? [
+                  { label: clip.video.mask!.enabled ? 'Disable layer mask' : 'Enable layer mask', run: () => setMask({ enabled: !clip.video!.mask!.enabled }, clip.video!.mask!.enabled ? 'Disable layer mask' : 'Enable layer mask') },
+                  { label: 'Delete layer mask', run: deleteMask },
+                ]
+              : [{ label: selectionStore.has() ? 'Add mask from selection' : 'Add layer mask', run: () => addMask() }]
+            : []),
+          { separator: true },
           { label: 'Delete', danger: true, run: deleteSelectedLayer },
         ]);
       }}
@@ -140,7 +169,37 @@ function LayerRow({ layer, selected, dropBefore, onDragOverRow, onDrop }: { laye
       <button type="button" className="layer-eye" aria-label={track.muted ? 'Show layer' : 'Hide layer'} data-tip={track.muted ? 'Show layer' : 'Hide layer'} onClick={(e) => { e.stopPropagation(); setLayerVisible(track.id, track.muted); }}>
         <Icon name={track.muted ? 'eyeOff' : 'eye'} size={14} />
       </button>
-      <LayerThumb clipType={clip?.type} color={clip?.color} media={media} />
+      <LayerThumb
+        clipType={clip?.type}
+        color={clip?.color}
+        media={media}
+        raster={clip?.raster}
+        active={selected && hasMask && target === 'pixels'}
+        tip={hasMask ? 'Paint on the layer. Ctrl-click to select its pixels' : 'Ctrl-click to select the layer pixels'}
+        onClick={(e) => {
+          if (!clip) return;
+          if (e.ctrlKey || e.metaKey) {
+            e.stopPropagation();
+            void selectLayerPixels(clip.id, e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'new').catch(() => {});
+            return;
+          }
+          usePhoto.setState({ target: 'pixels' });
+        }}
+      />
+      {clip?.video?.mask && (
+        <MaskThumb
+          raster={clip.video.mask.raster}
+          enabled={clip.video.mask.enabled}
+          active={selected && target === 'mask'}
+          onClick={(e) => {
+            e.stopPropagation();
+            select();
+            if (e.ctrlKey || e.metaKey) selectMaskPixels(clip.id);
+            else if (e.shiftKey) setMask({ enabled: !clip.video!.mask!.enabled }, clip.video!.mask!.enabled ? 'Disable layer mask' : 'Enable layer mask');
+            else usePhoto.setState({ target: 'mask' });
+          }}
+        />
+      )}
       {editing ? (
         <input
           className="field layer-name-edit"
@@ -170,25 +229,78 @@ function LayerRow({ layer, selected, dropBefore, onDragOverRow, onDrop }: { laye
   );
 }
 
-function LayerThumb({ clipType, color, media }: { clipType?: string; color?: string; media?: MediaItem }) {
+type ThumbClick = (e: React.MouseEvent) => void;
+
+/** Redraws when the raster's pixels change (at most a few times a second while painting). */
+function useRasterThumb(ref: React.RefObject<HTMLCanvasElement | null>, raster: RasterRef | undefined, draw: (g: CanvasRenderingContext2D, src: OffscreenCanvas, c: HTMLCanvasElement) => void) {
+  useEffect(() => {
+    if (!raster) return;
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const paint = () => {
+      t = null;
+      const c = ref.current;
+      const x = entry(raster.id);
+      if (!c || !x) return;
+      const g = c.getContext('2d')!;
+      g.clearRect(0, 0, c.width, c.height);
+      draw(g, x.canvas, c);
+    };
+    paint();
+    const off = onRasterChange((id) => {
+      if (id === raster.id && !t) t = setTimeout(paint, 200);
+    });
+    return () => {
+      off();
+      if (t) clearTimeout(t);
+    };
+  }, [raster?.id, raster?.rev, raster?.width, raster?.height]);
+}
+
+function fitDraw(g: CanvasRenderingContext2D, src: CanvasImageSource & { width: number; height: number }, c: HTMLCanvasElement) {
+  const s = Math.min(c.width / src.width, c.height / src.height);
+  g.imageSmoothingQuality = 'medium';
+  g.drawImage(src, (c.width - src.width * s) / 2, (c.height - src.height * s) / 2, src.width * s, src.height * s);
+}
+
+function LayerThumb({ clipType, color, media, raster, active, tip, onClick }: { clipType?: string; color?: string; media?: MediaItem; raster?: RasterRef; active?: boolean; tip?: string; onClick?: ThumbClick }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [, force] = useState(0);
   useEffect(() => (media ? onCacheUpdate(() => force((x) => x + 1)) : undefined), [media]);
   const bmp = media ? thumbAt(media, 0, 1) : null;
   useEffect(() => {
     const c = ref.current;
-    if (!c) return;
+    if (!c || raster) return;
     const g = c.getContext('2d')!;
     g.clearRect(0, 0, c.width, c.height);
-    if (bmp) {
-      const s = Math.min(c.width / bmp.width, c.height / bmp.height);
-      g.drawImage(bmp, (c.width - bmp.width * s) / 2, (c.height - bmp.height * s) / 2, bmp.width * s, bmp.height * s);
-    }
+    if (bmp) fitDraw(g, bmp, c);
   });
-  if (clipType === 'color') return <span className="layer-thumb" style={{ background: color }} />;
-  if (clipType === 'text') return <span className="layer-thumb icon"><Icon name="text" size={14} /></span>;
-  if (clipType === 'adjustment') return <span className="layer-thumb icon"><Icon name="adjust" size={14} /></span>;
-  return <canvas ref={ref} className="layer-thumb checker" width={56} height={40} />;
+  useRasterThumb(ref, raster, fitDraw);
+  if (clipType === 'color') return <span className={cx('layer-thumb', active && 'target')} style={{ background: color }} onClick={onClick} data-tip={tip} />;
+  if (clipType === 'text') return <span className={cx('layer-thumb icon', active && 'target')} onClick={onClick} data-tip={tip}><Icon name="text" size={14} /></span>;
+  if (clipType === 'adjustment') return <span className={cx('layer-thumb icon', active && 'target')} onClick={onClick} data-tip={tip}><Icon name="adjust" size={14} /></span>;
+  return <canvas ref={ref} className={cx('layer-thumb checker', active && 'target')} width={56} height={40} onClick={onClick} data-tip={tip} />;
+}
+
+/** The mask: white shows the layer, black hides it. */
+function MaskThumb({ raster, enabled, active, onClick }: { raster: RasterRef; enabled: boolean; active: boolean; onClick: ThumbClick }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useRasterThumb(ref, raster, (g, src, c) => {
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    fitDraw(g, src, c);
+  });
+  return (
+    <span className={cx('layer-mask-wrap', !enabled && 'off')}>
+      <canvas
+        ref={ref}
+        className={cx('layer-thumb mask', active && 'target')}
+        width={56}
+        height={40}
+        onClick={onClick}
+        data-tip={`${enabled ? 'Paint on the mask' : 'Mask is off'}. Ctrl-click to select it, Shift-click to turn it ${enabled ? 'off' : 'on'}`}
+      />
+    </span>
+  );
 }
 
 function CanvasRow({ width, height, background }: { width: number; height: number; background: string }) {

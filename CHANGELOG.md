@@ -2,6 +2,10 @@
 
 ## 0.3.0
 
+- Photo mode is now its own workspace. A tool rail (move, rectangle and ellipse select, lasso and polygon lasso, magic wand, crop, eyedropper, healing brush, clone stamp, brush, eraser, gradient, paint bucket, text, hand, zoom) with the keys Photoshop users expect, an options bar for the current tool, foreground and background colors, and a dock with Properties, History and Layers. Zoom with Ctrl and the wheel or a pinch, pan with Space or the wheel.
+- Painted layers and layer masks: paint, erase, clone and heal on empty layers or masks; selections with feather, grow, shrink, border, invert and reselect; fill, delete, copy, cut and paste pixels; layer via copy and cut, merge down, flatten, rasterize; crop, trim, rotate, flip and resize the image. Layer thumbnails show painted pixels and masks; Ctrl-click one to select its pixels.
+- Develop workspace for photographs: histogram with clipping readouts, white balance, tone, presence, tone curve, sharpening, vignette, grain and lens distortion on the selected layer, or on the whole picture through a Develop adjustment layer.
+
 - Videos with more than one audio stream no longer play their sound twice. Each audio stream used to become its own linked clip while every clip played the first stream, so an iPhone video with spatial audio, or a file with a surround alternate, sounded doubled. Now only the main stream and true multitrack siblings (same codec and layout, as OBS and field recorders write) are placed, each clip plays the stream it names, and the inspector lists the streams that were left out. Existing projects play the right stream on each clip; delete an extra clip if one is left over.
 - Files whose audio includes a stream FFmpeg can't decode (Apple spatial audio) now convert for playback instead of failing.
 - Timeline waveforms show the stream each clip plays.

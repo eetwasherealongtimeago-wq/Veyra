@@ -12,6 +12,7 @@ import { importMedia, MEDIA_FILTERS } from './media';
 import * as P from './photo';
 import { createCaptions, exportCaptions, transcribeMedia } from './transcribe';
 import type { MenuItemSpec } from '@shared/ipc';
+import { PHOTO_COMMANDS, clearOrDeleteLayer } from '../photo/commands';
 
 export interface Command {
   id: string;
@@ -33,7 +34,7 @@ export const isMac = navigator.platform.toLowerCase().includes('mac');
 export type Mode = 'video' | 'photo';
 export const currentMode = (): Mode => (store.state.mode === 'photo' ? 'photo' : 'video');
 /** Video commands that also make sense in a photo project; the rest (timeline, playback) stay out of its keys, menus and palette. */
-const PHOTO_SHARED = new Set(['file.new', 'file.open', 'file.projects', 'file.close', 'file.save', 'file.saveAs', 'file.history', 'file.share', 'file.reveal', 'app.settings', 'edit.undo', 'edit.redo', 'edit.deselect', 'view.palette', 'view.fullscreen', 'view.shortcuts', 'app.checkUpdates', 'app.about']);
+const PHOTO_SHARED = new Set(['file.new', 'file.open', 'file.projects', 'file.close', 'file.save', 'file.saveAs', 'file.history', 'file.share', 'file.reveal', 'app.settings', 'edit.undo', 'edit.redo', 'view.palette', 'view.fullscreen', 'view.shortcuts', 'app.checkUpdates', 'app.about']);
 export const inMode = (c: Command, mode: Mode = currentMode()): boolean => (mode === 'photo' ? c.mode === 'photo' || PHOTO_SHARED.has(c.id) : c.mode !== 'photo');
 const hasLayer = () => !!P.selectedLayer();
 const hasLayers = () => {
@@ -174,11 +175,12 @@ export const COMMANDS: Command[] = [
     } },
   // Photo projects
   { id: 'layer.addImage', label: 'Add image layer…', group: 'Layer', keys: ['Mod+I'], run: () => void P.addImageLayers(), mode: 'photo', global: true },
-  { id: 'layer.addText', label: 'Add text layer', group: 'Layer', keys: ['T'], run: P.addTextLayer, mode: 'photo' },
+  { id: 'layer.addText', label: 'Add text layer', group: 'Layer', run: P.addTextLayer, mode: 'photo' },
   { id: 'layer.addFill', label: 'Add color fill layer', group: 'Layer', run: () => P.addFillLayer(), mode: 'photo' },
   { id: 'layer.addAdjust', label: 'Add adjustment layer', group: 'Layer', run: P.addAdjustmentLayer, mode: 'photo' },
-  { id: 'layer.duplicate', label: 'Duplicate layer', group: 'Layer', keys: ['Mod+J'], run: P.duplicateSelectedLayer, enabled: hasLayer, mode: 'photo' },
-  { id: 'layer.delete', label: 'Delete layer', group: 'Layer', keys: ['Delete', 'Backspace'], run: P.deleteSelectedLayer, enabled: hasLayer, mode: 'photo' },
+  { id: 'layer.duplicate', label: 'Duplicate layer', group: 'Layer', run: P.duplicateSelectedLayer, enabled: hasLayer, mode: 'photo' },
+  { id: 'layer.delete', label: 'Delete layer', group: 'Layer', run: P.deleteSelectedLayer, enabled: hasLayer, mode: 'photo' },
+  { id: 'layer.clearOrDelete', label: 'Delete selected pixels or layer', group: 'Layer', keys: ['Delete', 'Backspace'], run: () => clearOrDeleteLayer(P.deleteSelectedLayer), enabled: hasLayer, mode: 'photo' },
   { id: 'layer.up', label: 'Move layer up', group: 'Layer', keys: ['Mod+]'], run: () => P.moveSelectedLayer(1), enabled: hasLayer, mode: 'photo' },
   { id: 'layer.down', label: 'Move layer down', group: 'Layer', keys: ['Mod+['], run: () => P.moveSelectedLayer(-1), enabled: hasLayer, mode: 'photo' },
   { id: 'layer.toggle', label: 'Show or hide layer', group: 'Layer', keys: ['Mod+Shift+H'], run: () => {
@@ -189,6 +191,7 @@ export const COMMANDS: Command[] = [
   { id: 'layer.selectDown', label: 'Select layer below', group: 'Layer', keys: ['Alt+['], run: () => P.selectNeighbour(-1), enabled: hasLayers, mode: 'photo' },
   { id: 'image.canvas', label: 'Canvas size and background…', group: 'Image', keys: ['Mod+Alt+C'], run: () => useEditor.setState({ dialog: { kind: 'canvas' } }), mode: 'photo', global: true },
   { id: 'image.export', label: 'Export image…', group: 'Image', keys: ['Mod+Shift+E', 'Mod+M'], run: () => useEditor.setState({ dialog: { kind: 'exportImage' } }), mode: 'photo', global: true },
+  ...PHOTO_COMMANDS,
 ];
 
 function goMark(which: 'in' | 'out') {
@@ -335,10 +338,11 @@ export function installShortcuts() {
 export type Menu = { label: string; items: (string | '-')[] };
 export const PHOTO_MENUS: Menu[] = [
   { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'image.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
-  { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.deselect'] },
-  { label: 'Image', items: ['image.canvas', 'image.export'] },
-  { label: 'Layer', items: ['layer.addImage', 'layer.addText', 'layer.addFill', 'layer.addAdjust', '-', 'layer.duplicate', 'layer.delete', 'layer.toggle', '-', 'layer.up', 'layer.down', 'layer.selectUp', 'layer.selectDown'] },
-  { label: 'View', items: ['view.palette', 'view.fullscreen'] },
+  { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'pedit.cut', 'pedit.copy', 'pedit.copyMerged', 'pedit.paste', '-', 'pedit.fillFg', 'pedit.fillBg', 'pedit.clear'] },
+  { label: 'Image', items: ['image.canvas', 'image.size', '-', 'image.cropSel', 'image.trim', '-', 'image.rotateCw', 'image.rotateCcw', 'image.rotate180', 'image.flipH', 'image.flipV', '-', 'image.export'] },
+  { label: 'Layer', items: ['layer.newPixel', 'layer.addImage', 'layer.addText', 'layer.addFill', 'layer.addAdjust', '-', 'layer.viaCopy', 'layer.viaCut', 'layer.duplicate', 'layer.delete', '-', 'mask.add', 'mask.addHide', 'mask.toggle', 'mask.invert', 'mask.apply', 'mask.delete', 'paint.target', '-', 'layer.rasterize', 'layer.mergeDown', 'layer.flatten', '-', 'layer.toggle', 'layer.up', 'layer.down', 'layer.selectUp', 'layer.selectDown'] },
+  { label: 'Select', items: ['select.all', 'select.none', 'select.reselect', 'select.invert', '-', 'select.layer', '-', 'select.expand', 'select.contract', 'select.feather', 'select.border'] },
+  { label: 'View', items: ['pws.edit', 'pws.develop', '-', 'pview.zoomIn', 'pview.zoomOut', 'pview.fit', 'pview.actual', '-', 'view.palette', 'view.fullscreen'] },
   { label: 'Help', items: ['view.shortcuts', 'app.checkUpdates', 'app.about'] },
 ];
 export const menusFor = (mode: Mode = currentMode()): Menu[] => (mode === 'photo' ? PHOTO_MENUS : MENUS);

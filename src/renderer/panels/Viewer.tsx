@@ -18,23 +18,20 @@ import { attachEngine, detachEngine } from '../photo/raster';
 const engines: Partial<Record<ViewerId, EngineClient>> = {};
 export const viewerEngine = (id: ViewerId) => engines[id] ?? null;
 
-/** `photo`: a still canvas for photo projects, without the scrubber, transport or playback settings. */
-export function Viewer({ id, compact, photo }: { id: ViewerId; compact?: boolean; photo?: boolean }) {
+/**
+ * A worker-rendered canvas inside `holder` for viewer `id`, alive as long as the component. The
+ * program viewer also receives photo rasters. Returns where the frame is drawn (device pixels).
+ */
+export function useEngineCanvas(id: ViewerId, holder: React.RefObject<HTMLDivElement | null>) {
   const tr = transports[id];
-  const wrap = useRef<HTMLDivElement>(null);
-  const holder = useRef<HTMLDivElement>(null);
-  const active = useEditor((s) => s.activeViewer === id);
-  const quality = useSettings((s) => s.previewQuality);
-  const [view, setViewState] = useState<Partial<ViewState>>({ zoom: 0, checker: !!photo, zebra: false, channel: 0 });
-  const [safe, setSafe] = useState(false);
   const [rect, setRect] = useState({ x: 0, y: 0, w: 0, h: 0 });
-
+  const [size, setSize] = useState({ w: 0, h: 0 });
   // One canvas + worker per viewer for the lifetime of the panel.
   useEffect(() => {
     const host = holder.current!;
     const canvas = document.createElement('canvas');
     canvas.className = 'viewer-canvas';
-    host.appendChild(canvas);
+    host.prepend(canvas);
     const client = new EngineClient(canvas, id);
     engines[id] = client;
     tr.attach(client);
@@ -48,6 +45,7 @@ export function Viewer({ id, compact, photo }: { id: ViewerId; compact?: boolean
       canvas.style.width = `${r.width}px`;
       canvas.style.height = `${r.height}px`;
       client.resize(Math.max(1, Math.round(r.width * dpr)), Math.max(1, Math.round(r.height * dpr)));
+      setSize({ w: r.width, h: r.height });
     });
     ro.observe(host);
     return () => {
@@ -58,7 +56,20 @@ export function Viewer({ id, compact, photo }: { id: ViewerId; compact?: boolean
       if (engines[id] === client) delete engines[id];
       canvas.remove();
     };
-  }, [id, tr]);
+  }, [id, tr, holder]);
+  return { rect, size };
+}
+
+/** `photo`: a still canvas for photo projects, without the scrubber, transport or playback settings. */
+export function Viewer({ id, compact, photo }: { id: ViewerId; compact?: boolean; photo?: boolean }) {
+  const tr = transports[id];
+  const wrap = useRef<HTMLDivElement>(null);
+  const holder = useRef<HTMLDivElement>(null);
+  const active = useEditor((s) => s.activeViewer === id);
+  const quality = useSettings((s) => s.previewQuality);
+  const [view, setViewState] = useState<Partial<ViewState>>({ zoom: 0, checker: !!photo, zebra: false, channel: 0 });
+  const [safe, setSafe] = useState(false);
+  const { rect } = useEngineCanvas(id, holder);
 
   useEffect(() => {
     viewerEngine(id)?.setView({ ...view, quality });

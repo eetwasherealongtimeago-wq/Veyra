@@ -545,11 +545,16 @@ uniform int u_checker;
 uniform int u_channel;      // 0 rgb, 1 r, 2 g, 3 b, 4 alpha
 uniform int u_zebra;
 uniform float u_time;
+uniform int u_nearest;      // zoomed in: show whole pixels instead of smoothing between them
 void main() {
   vec2 px = vec2(v_uv.x, 1.0 - v_uv.y) * u_canvas;
   vec2 uv = (px - u_rect.xy) / u_rect.zw;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { o = u_bg; return; }
-  vec4 c = texture(u_src, uv);
+  vec4 c;
+  if (u_nearest == 1) {
+    ivec2 ts = textureSize(u_src, 0);
+    c = texelFetch(u_src, clamp(ivec2(uv * vec2(ts)), ivec2(0), ts - 1), 0);
+  } else c = texture(u_src, uv);
   vec3 base = vec3(0.0);
   if (u_checker == 1) {
     vec2 cell = floor(px / 10.0);
@@ -664,6 +669,20 @@ void main() {
   vec3 c = texture(u_src, v_uv).rgb;
   vec3 m = 1.0 - exp(-c * u_gain);
   o = vec4(m, 1.0);
+}`;
+
+/**
+ * Place a layer mask in output space: the mask raster covers u_r (x, y, w, h in output uv) and
+ * everything outside it shows the layer (white).
+ */
+export const FS_MASKPLACE = `#version 300 es
+${COMMON}
+uniform sampler2D u_src;
+uniform vec4 u_r;
+void main() {
+  vec2 uv = (v_uv - u_r.xy) / u_r.zw;
+  float v = uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 ? 1.0 : texture(u_src, uv).r;
+  o = vec4(v, v, v, 1.0);
 }`;
 
 /** Mix two images by an amount times a mask (adjustment layers with a mask). */

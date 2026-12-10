@@ -98,6 +98,7 @@ export class Renderer {
     mk('straight', S.FS_STRAIGHT);
     mk('matte', S.FS_MATTE);
     mk('maskmix', S.FS_MASKMIX);
+    mk('maskplace', S.FS_MASKPLACE);
     mk('import', S.FS_IMPORT);
     mk('solid', S.FS_SOLID);
     mk('layer', S.FS_LAYER);
@@ -263,8 +264,21 @@ export class Renderer {
     const r = this.rasters.get(mk.raster.id);
     if (!r) return null;
     const feather = mk.feather * scale;
-    if (feather < 0.5) return { tex: r.tex, owned: null, invert: mk.invert, density: mk.density };
-    const t = this.importTex({ tex: r.tex, w: r.w, h: r.h, premultiplied: true }, W, H);
+    // The mask sits centred on the canvas at its own pixel size (moved by x, y), like a pixel
+    // layer, so changing the canvas size never stretches it.
+    const cw = W / scale;
+    const ch = H / scale;
+    const mx = mk.x ?? 0;
+    const my = mk.y ?? 0;
+    const exact = Math.abs(cw - r.w) < 0.5 && Math.abs(ch - r.h) < 0.5 && !mx && !my;
+    if (exact && feather < 0.5) return { tex: r.tex, owned: null, invert: mk.invert, density: mk.density };
+    const t = this.pool.get(W, H);
+    t.bind();
+    const p = this.use('maskplace');
+    this.bindTex(p, 'u_src', r.tex, 0);
+    this.gl.uniform4f(p.u('u_r'), ((cw - r.w) / 2 + mx) / cw, ((ch - r.h) / 2 + my) / ch, r.w / cw, r.h / ch);
+    this.draw();
+    if (feather < 0.5) return { tex: t.tex, owned: t, invert: mk.invert, density: mk.density };
     const b = this.blur(t, feather);
     if (b !== t) this.pool.release(t);
     return { tex: b.tex, owned: b, invert: mk.invert, density: mk.density };
@@ -1255,6 +1269,7 @@ export class Renderer {
     gl.uniform1i(p.u('u_channel'), view.channel);
     gl.uniform1i(p.u('u_zebra'), view.zebra ? 1 : 0);
     gl.uniform1f(p.u('u_time'), performance.now() / 1000);
+    gl.uniform1i(p.u('u_nearest'), w / src.width >= 2.5 ? 1 : 0);
     this.draw();
     return { x, y, w, h };
   }

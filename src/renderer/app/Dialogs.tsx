@@ -18,7 +18,7 @@ import { Modal, Button, Select, NumberField, Checkbox, Switch, Segmented, TextFi
 import { Icon } from '../ui/Icon';
 import { Markdown } from '../ui/Markdown';
 import { ProjectList, useRecentProjects, useSyncedProjects, ago, type ProjectRow } from './ProjectList';
-import { CanvasDialog, ExportImageDialog } from './PhotoDialogs';
+import { CanvasDialog, ExportImageDialog, ImageSizeDialog, SelectModifyDialog } from './PhotoDialogs';
 import { AiTab } from './AiSettings';
 import logo from '../assets/logo.svg';
 
@@ -53,6 +53,10 @@ export function Dialogs() {
       return <CanvasDialog close={close} />;
     case 'exportImage':
       return <ExportImageDialog close={close} />;
+    case 'imageSize':
+      return <ImageSizeDialog close={close} />;
+    case 'selectModify':
+      return <SelectModifyDialog op={d.op} close={close} />;
     case 'export':
       return null;
   }

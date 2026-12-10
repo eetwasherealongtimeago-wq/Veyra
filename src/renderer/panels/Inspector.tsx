@@ -19,7 +19,8 @@ import { analyzeMask, isAnalyzing, maskState, type MaskState } from '../services
 import { NumberField, Select, Checkbox, ColorField, IconButton, Button, Slider, showMenu, cx, Segmented, type MenuItem } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 
-export function Inspector() {
+/** `tabs`: shown in place of the title, which moves beside them (photo mode's dock). */
+export function Inspector({ tabs }: { tabs?: ReactNode } = {}) {
   const seq = useSequence();
   const selection = useEditor((s) => s.selection);
   const trId = useEditor((s) => s.selectedTransition);
@@ -47,7 +48,14 @@ export function Inspector() {
   return (
     <div className="panel inspector" onPointerDown={() => useEditor.setState({ focus: focus === 'media' ? 'media' : 'inspector' })}>
       <div className="panel-head">
-        <span className="panel-title">{title}</span>
+        {tabs ? (
+          <>
+            {tabs}
+            <span className="panel-sub">{title}</span>
+          </>
+        ) : (
+          <span className="panel-title">{title}</span>
+        )}
       </div>
       <div className="insp-scroll">{body}</div>
     </div>
@@ -221,7 +229,7 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
           <div className="insp-meta tnum">
             {photo ? (
               <>
-                {primary.type === 'text' ? 'Text layer' : primary.type === 'color' ? 'Color fill layer' : primary.type === 'adjustment' ? 'Adjustment layer' : 'Image layer'}
+                {primary.type === 'text' ? 'Text layer' : primary.type === 'color' ? 'Color fill layer' : primary.type === 'adjustment' ? 'Adjustment layer' : primary.raster ? 'Pixel layer' : 'Image layer'}
                 {media?.video && `, ${media.video.width}×${media.video.height}`}
                 {media && `, ${baseName(media.path)}`}
               </>
