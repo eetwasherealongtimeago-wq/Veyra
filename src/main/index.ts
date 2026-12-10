@@ -8,6 +8,7 @@ import { registerFileIpc } from './services/files';
 import { paths } from './paths';
 import { log } from './log';
 import { selfTest, prepareSelfTest, runSelfTest } from './selftest';
+import { startUninstall, uninstallTarget } from './uninstall';
 
 const smoke = process.argv.includes('--smoke');
 
@@ -25,6 +26,19 @@ app.commandLine.appendSwitch('disable-component-update');
 app.commandLine.appendSwitch('disable-background-networking');
 if (process.env.VEYRA_USER_DATA) app.setPath('userData', process.env.VEYRA_USER_DATA);
 prepareSelfTest();
+
+// `Veyra --uninstall [--purge]`: the same removal as Settings, Uninstall, for scripts and CI.
+if (process.argv.includes('--uninstall')) {
+  try {
+    if (!app.requestSingleInstanceLock()) throw new Error('Veyra is running. Quit it, then run this again.');
+    startUninstall(process.argv.includes('--purge'));
+    process.stdout.write('Removing Veyra. Your projects and media are kept.\n');
+    app.exit(0);
+  } catch (e) {
+    process.stderr.write(`Veyra could not uninstall: ${(e as Error).message}\n`);
+    app.exit(1);
+  }
+}
 
 registerSchemes();
 
@@ -89,6 +103,12 @@ function registerAppIpc() {
     app.exit(0);
   });
   ipcMain.handle('app:quit', () => mainWindow?.close());
+  ipcMain.handle('app:uninstallTarget', () => uninstallTarget());
+  ipcMain.handle('app:uninstall', (_e, purge: boolean) => {
+    startUninstall(purge);
+    log('info', `uninstalling${purge ? ' with settings and caches' : ''}`);
+    setTimeout(() => app.exit(0), 300);
+  });
   ipcMain.on('app:log', (_e, level: 'info' | 'warn' | 'error', message: string) => log(level, `[renderer] ${message}`));
   ipcMain.on('app:ready', (e) => {
     ready.at = Date.now();

@@ -22,7 +22,11 @@ export function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), `veyra-e2e-${prefix}-`));
 }
 
-export async function launch(opts: { userData?: string; env?: Record<string, string> } = {}): Promise<Veyra> {
+/**
+ * Start Veyra. It opens on the start screen; unless `home` is set, the helper clicks Create
+ * so the test begins in an empty untitled project, as most tests expect.
+ */
+export async function launch(opts: { userData?: string; env?: Record<string, string>; home?: boolean } = {}): Promise<Veyra> {
   const userData = opts.userData ?? tempDir('profile');
   const app = await electron.launch({ args: ['.', '--no-sandbox', '--smoke'], cwd: ROOT, env: { ...process.env, VEYRA_USER_DATA: userData, ...opts.env } as Record<string, string> });
   const win = await app.firstWindow();
@@ -33,6 +37,10 @@ export async function launch(opts: { userData?: string; env?: Record<string, str
   win.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await win.setViewportSize({ width: 1600, height: 960 });
   await win.waitForSelector('.titlebar', { timeout: 30_000 });
+  if (!opts.home) {
+    await win.locator('.home .btn', { hasText: 'Create' }).click({ timeout: 30_000 });
+    await win.waitForSelector('.timeline', { timeout: 30_000 });
+  }
   return {
     app,
     win,

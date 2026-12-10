@@ -43,6 +43,7 @@ export type Dialog =
   | { kind: 'relink' }
   | { kind: 'recovery'; candidates: RecoveryCandidate[] }
   | { kind: 'share' }
+  | { kind: 'uninstall' }
   | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }
@@ -66,6 +67,8 @@ interface EditorState {
   dialog: Dialog;
   toasts: Toast[];
   jobs: Record<string, Job>;
+  /** The start screen is showing instead of the editor. */
+  home: boolean;
   projectPath: string | null;
   saveState: 'saved' | 'unsaved' | 'saving' | 'error' | 'autosaved';
   lastSavedAt: number | null;
@@ -91,6 +94,7 @@ export const useEditor = create<EditorState>()((set) => ({
   playing: { source: 0, program: 0 },
   loop: false,
   dialog: null,
+  home: true,
   toasts: [],
   jobs: {},
   projectPath: null,

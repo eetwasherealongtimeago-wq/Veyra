@@ -14,6 +14,7 @@ import { Inspector } from '../panels/Inspector';
 import { Meters } from '../panels/Meters';
 import { Dialogs } from './Dialogs';
 import { CommandPalette } from './CommandPalette';
+import { Home } from './Home';
 import logo from '../assets/logo.svg';
 
 const ColorPanel = lazy(() => import('../panels/Color').then((m) => ({ default: m.ColorPanel })));
@@ -24,6 +25,7 @@ const ExportQueue = lazy(() => import('../panels/Export').then((m) => ({ default
 
 export function App() {
   const layout = useEditor((s) => s.layout);
+  const home = useEditor((s) => s.home);
   useEffect(() => {
     // keep the native macOS menu in sync with checked/enabled state
     if (!isMac) return;
@@ -48,10 +50,8 @@ export function App() {
   return (
     <div className={cx('app', isMac && 'mac')}>
       <TitleBar />
-      <main className="workspace">
-        <Workspace layout={layout} />
-      </main>
-      <StatusBar />
+      <main className="workspace">{home ? <Home /> : <Workspace layout={layout} />}</main>
+      {!home && <StatusBar />}
       <Toasts />
       <Dialogs />
       <CommandPalette />
@@ -163,6 +163,7 @@ function TitleBar() {
   const layout = useEditor((s) => s.layout);
   const saveState = useEditor((s) => s.saveState);
   const path = useEditor((s) => s.projectPath);
+  const home = useEditor((s) => s.home);
   const [openMenu, setOpenMenu] = useState<number | null>(null);
   const openAt = (i: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
@@ -193,22 +194,30 @@ function TitleBar() {
         </nav>
       )}
       <div className="tb-center">
-        <span className="tb-project" title={path ?? 'Not saved yet'}>
-          {name}
-        </span>
-        <span className={cx('tb-save', saveState)} data-tip={path ?? undefined}>
-          {saveState === 'saving' ? <span className="spinner" /> : saveState === 'error' ? <Icon name="warn" size={12} /> : null}
-          {stateLabel}
-        </span>
+        {!home && (
+          <>
+            <span className="tb-project" title={path ?? 'Not saved yet'}>
+              {name}
+            </span>
+            <span className={cx('tb-save', saveState)} data-tip={path ?? undefined}>
+              {saveState === 'saving' ? <span className="spinner" /> : saveState === 'error' ? <Icon name="warn" size={12} /> : null}
+              {stateLabel}
+            </span>
+          </>
+        )}
       </div>
-      <nav className="tb-layouts" aria-label="Layouts">
-        {LAYOUTS.map((l) => (
-          <button key={l.value} type="button" className={cx(layout === l.value && 'on')} data-tip={`${l.label} layout\u0000${keysFor(l.cmd)[0] ?? ''}`} onClick={() => useEditor.setState({ layout: l.value })}>
-            {l.label}
-          </button>
-        ))}
-      </nav>
-      <IconButton icon="share" tip="Share and transfer" onClick={() => useEditor.setState({ dialog: { kind: 'share' } })} />
+      {!home && (
+        <>
+          <nav className="tb-layouts" aria-label="Layouts">
+            {LAYOUTS.map((l) => (
+              <button key={l.value} type="button" className={cx(layout === l.value && 'on')} data-tip={`${l.label} layout\u0000${keysFor(l.cmd)[0] ?? ''}`} onClick={() => useEditor.setState({ layout: l.value })}>
+                {l.label}
+              </button>
+            ))}
+          </nav>
+          <IconButton icon="share" tip="Share and transfer" onClick={() => useEditor.setState({ dialog: { kind: 'share' } })} />
+        </>
+      )}
       <IconButton icon="settings" tip="Settings" keys={keysFor('app.settings')[0]} onClick={() => useEditor.setState({ dialog: { kind: 'settings' } })} />
       {!isMac && <div className="tb-controls-space" />}
     </header>

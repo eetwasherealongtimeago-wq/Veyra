@@ -11,7 +11,7 @@
 #   3. Starts Veyra once in a hidden self-check before reporting success.
 # Your projects, settings and caches live in %APPDATA%\Veyra and are never touched.
 #
-# Options, set before running:  $env:VEYRA_VERSION = '1.2.3'   $env:VEYRA_CHANNEL = 'beta'   $env:VEYRA_UNINSTALL = '1'
+# Options, set before running:  $env:VEYRA_VERSION = '1.2.3'   $env:VEYRA_CHANNEL = 'beta'   $env:VEYRA_UNINSTALL = '1' (add $env:VEYRA_PURGE = '1' to also delete settings, caches and version history)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Windows PowerShell's progress bar makes downloads far slower
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -24,8 +24,13 @@ $exe = Join-Path $installDir 'Veyra.exe'
 
 if ($env:VEYRA_UNINSTALL) {
   $un = Get-ChildItem -LiteralPath $installDir -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($un) { Start-Process -FilePath $un.FullName -ArgumentList '/S' -Wait; Write-Host 'Veyra was removed. Your projects and settings were kept.' }
+  if (Get-Process -Name 'Veyra' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$installDir*" }) { Fail 'Veyra is running. Quit it, then run this again.' }
+  if ($un) { Start-Process -FilePath $un.FullName -ArgumentList '/S' -Wait; Write-Host 'Veyra was removed.' }
   else { Write-Host 'Veyra is not installed for this user.' }
+  $data = Join-Path $env:APPDATA 'Veyra'
+  if ($env:VEYRA_PURGE) { Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "Deleted Veyra's settings, caches and version history." }
+  else { Write-Host "Settings and version history in $data were kept. Set `$env:VEYRA_PURGE = '1' to delete them too." }
+  Write-Host 'Your projects and media were not touched.'
   return
 }
 

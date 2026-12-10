@@ -26,6 +26,10 @@ let saving: Promise<boolean> | null = null;
 let diskHash: string | null = null;
 let conflictNotified = false;
 let hostName = '';
+/** Set when Finder or Explorer asked to open a file before start-up finished. */
+let fileOpenedFromOS = false;
+/** The empty project behind the start screen; any change to it leaves the start screen. */
+let homeProject: Project | null = null;
 
 export async function sha256Hex(text: string): Promise<string> {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -82,9 +86,15 @@ export function initSession() {
   store.subscribe(() => {
     updateTitle();
     scheduleAutosave();
+    // Anything that changes the project from the start screen (importing media, a shortcut)
+    // shows the editor, so the change is never made out of sight.
+    if (editor().home && store.state !== homeProject) useEditor.setState({ home: false });
   });
   window.veyra.app.onBeforeQuit(() => void requestQuit());
-  window.veyra.app.onOpenFile((path) => void openProject(path));
+  window.veyra.app.onOpenFile((path) => {
+    fileOpenedFromOS = true;
+    void openProject(path);
+  });
   window.addEventListener('beforeunload', () => flushJournal());
   updateTitle();
 }
@@ -138,7 +148,7 @@ function adopt(project: Project, path: string | null, opts: { dirty?: boolean; h
   diskHash = opts.hash ?? null;
   conflictNotified = false;
   store.replace(project, 'Open');
-  useEditor.setState({ projectPath: path, selection: [], mediaSelection: [], selectedTransition: null, playhead: 0, saveState: opts.dirty ? 'unsaved' : 'saved', lastSavedAt: null, inspectorMediaId: null });
+  useEditor.setState({ home: false, projectPath: path, selection: [], mediaSelection: [], selectedTransition: null, playhead: 0, saveState: opts.dirty ? 'unsaved' : 'saved', lastSavedAt: null, inspectorMediaId: null });
   if (!opts.dirty) store.markSaved();
   else
     store.apply('Recovered', (p) => {
@@ -151,6 +161,21 @@ function adopt(project: Project, path: string | null, opts: { dirty?: boolean; h
     void window.veyra.project.addRecent(path, project.name);
   }
   void checkMedia(path);
+}
+
+/** Close the open project and show the start screen. */
+export async function closeProject() {
+  if (editor().home) return;
+  if (!(await confirmDiscard('closing the project'))) return;
+  await closeJournal();
+  diskHash = null;
+  showHome(createProject());
+}
+
+function showHome(p: Project) {
+  adopt(p, null);
+  homeProject = store.state;
+  useEditor.setState({ home: true });
 }
 
 export async function newProject(name = 'Untitled Project') {
@@ -324,7 +349,7 @@ export async function recover(c: RecoveryCandidate): Promise<boolean> {
   }
 }
 
-/** On launch: offer recovery, otherwise reopen the last project. */
+/** On launch: offer recovery, otherwise show the start screen (or reopen the last project, if chosen in Settings). */
 export async function startup() {
   const candidates = await window.veyra.project.recoveryCandidates().catch(() => []);
   const real = candidates.filter((c) => c.entries > 0);
@@ -333,9 +358,10 @@ export async function startup() {
     useEditor.setState({ dialog: { kind: 'recovery', candidates: real } });
     return;
   }
+  if (fileOpenedFromOS) return; // a project or package double-clicked in Finder or Explorer is opening
   const last = settings().lastProjectPath;
-  if (settings().reopenLastProject && last && (await window.veyra.fs.stat(last))) await openProject(last);
-  else adopt(store.state, null);
+  if (settings().openAtStart === 'last' && last && (await window.veyra.fs.stat(last))) await openProject(last);
+  else showHome(store.state);
 }
 
 export function revealProject() {

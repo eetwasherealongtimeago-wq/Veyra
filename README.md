@@ -33,7 +33,41 @@ Veyra is not signed with a paid Apple or Microsoft certificate, so the scripts i
 - **macOS.** Files downloaded by `curl` aren't quarantined, so Gatekeeper has nothing to block. The app is signed ad hoc on your Mac (Apple Silicon requires a signature to run anything; an ad-hoc one needs no developer account). Gatekeeper, SIP and every other setting stay as they are. If you download the zip with a browser instead, macOS will ask you to approve it in System Settings, Privacy & Security.
 - **Windows.** Files downloaded by PowerShell carry no "downloaded from the internet" mark, so SmartScreen doesn't prompt.
 
-Options: `sh -s -- --beta`, `--version 1.2.3` or `--uninstall` on macOS (for example `curl -fsSL …/install.sh | sh -s -- --uninstall`); `$env:VEYRA_CHANNEL='beta'`, `$env:VEYRA_VERSION='1.2.3'` or `$env:VEYRA_UNINSTALL='1'` before the command on Windows. Uninstalling keeps your projects and settings.
+Options: `sh -s -- --beta` or `--version 1.2.3` on macOS (for example `curl -fsSL …/install.sh | sh -s -- --beta`); `$env:VEYRA_CHANNEL='beta'` or `$env:VEYRA_VERSION='1.2.3'` before the command on Windows.
+
+### Uninstall
+
+In Veyra, open Settings, General and click **Uninstall Veyra**. Veyra quits and removes itself. Tick **Also delete Veyra's settings, caches, crash recovery and version history** to remove everything it stored; leave it off to keep them for a later install. Your projects, media and exports are never touched.
+
+Or from a terminal, with Veyra closed:
+
+```sh
+curl -fsSL https://github.com/eetwasherealongtimeago-wq/Veyra/releases/latest/download/install.sh | sh -s -- --uninstall --purge
+```
+
+```powershell
+$env:VEYRA_UNINSTALL='1'; $env:VEYRA_PURGE='1'; irm https://github.com/eetwasherealongtimeago-wq/Veyra/releases/latest/download/install.ps1 | iex
+```
+
+Leave out `--purge` (or `VEYRA_PURGE`) to keep settings and version history. On Windows, Veyra is also listed in Settings, Apps, Installed apps.
+
+### Build it on your computer
+
+To build the latest code yourself instead of downloading a release, paste one line. It downloads the source, builds Veyra on your computer and installs it the same way as above. No Xcode, Visual Studio or administrator rights are needed. If Node.js 22 or later isn't installed, the script downloads Node.js 24 from nodejs.org for the build only and checks it against nodejs.org's checksums. Allow 5 to 15 minutes and about 3 GB of free space while it builds; the build folder is deleted afterwards.
+
+**macOS**, in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/eetwasherealongtimeago-wq/Veyra/HEAD/scripts/build-install.sh | sh
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/eetwasherealongtimeago-wq/Veyra/HEAD/scripts/build-install.ps1 | iex
+```
+
+To build a particular branch, tag or commit, add `-s -- --ref v0.2.0` after `sh` on macOS, or run `$env:VEYRA_REF='v0.2.0'` first on Windows. From a checkout, `sh scripts/build-install.sh` or `.\scripts\build-install.ps1` builds that checkout.
 
 ### Updates
 

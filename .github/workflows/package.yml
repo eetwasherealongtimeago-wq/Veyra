@@ -77,6 +77,19 @@ jobs:
             if (failures.length) { console.error("Self-test failed:", failures.join("; ")); process.exit(1); }
             if (!r.ok) console.log("::warning::No GPU on this runner: WebGL2 unavailable (expected here)");'
 
+      - name: Uninstall with Veyra --uninstall --purge (macOS)
+        if: runner.os == 'macOS' && env.CROSS != 'true'
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/Applications/Veyra.app"
+          data="$RUNNER_TEMP/veyra-data"
+          mkdir -p "$data" && echo '{}' > "$data/settings.json"
+          VEYRA_USER_DATA="$data" "$app/Contents/MacOS/Veyra" --uninstall --purge
+          for i in $(seq 1 100); do [ -e "$app" ] || [ -e "$data" ] || break; sleep 0.2; done
+          [ ! -e "$app" ] || { echo "::error::$app is still there"; exit 1; }
+          [ ! -e "$data" ] || { echo "::error::$data is still there"; exit 1; }
+          echo "Removed the app and its data"
+
       - name: Install with install.sh and check the Apple Silicon build (on Intel)
         if: runner.os == 'macOS' && env.CROSS == 'true'
         shell: bash
@@ -97,6 +110,8 @@ jobs:
           [ "$checked" -ge 3 ] || { echo "::error::Expected the app, ffmpeg and ffprobe at least; found $checked Mach-O files"; exit 1; }
           [ -z "$wrong" ] || { printf "::error::Not arm64:$wrong\n"; exit 1; }
           echo "::warning::The Apple Silicon build was made on an Intel runner, so its self-test didn't run before publishing. install.sh runs it when Veyra is installed."
+          VEYRA_INSTALL_DIR="$RUNNER_TEMP/Applications" sh install.sh --uninstall --purge
+          [ ! -e "$app" ] || { echo "::error::install.sh --uninstall left $app"; exit 1; }
 
       - name: Install with install.ps1 and self-test (Windows)
         if: runner.os == 'Windows'
@@ -114,6 +129,22 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
           Get-Content $env:VEYRA_SELF_TEST_OUT
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+
+      - name: Uninstall with Veyra --uninstall --purge (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Veyra\Veyra.exe'
+          $data = Join-Path $env:RUNNER_TEMP 'veyra-data'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          Set-Content (Join-Path $data 'settings.json') '{}'
+          $env:VEYRA_USER_DATA = $data
+          $p = Start-Process -FilePath $exe -ArgumentList '--uninstall','--purge' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Veyra --uninstall exited with $($p.ExitCode)" }
+          for ($i = 0; $i -lt 120 -and ((Test-Path $exe) -or (Test-Path $data)); $i++) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $exe) { throw "$exe is still there" }
+          if (Test-Path $data) { throw "$data is still there" }
+          Write-Host 'Removed the app and its data'
 
       # How the installed app renders on this OS, for review.
       - uses: actions/upload-artifact@v4

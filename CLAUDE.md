@@ -9,7 +9,9 @@ Electron video editor (Windows, macOS). GPL-3.0. No server: accounts, telemetry 
 - E2E (Playwright drives the built app, `e2e/`): `npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test --trace off`. Needs `ffmpeg` on PATH.
 - `electron . --self-test`: hidden window, checks FFmpeg encoders, WebGL2, isolation and H.264 decode, prints JSON, exits 0/1. Install scripts and CI rely on it. `VEYRA_SELF_TEST_SHOT=<png>` also saves a screenshot (CI uploads one per OS as `screenshot-<target>`).
 - `node scripts/fetch-ffmpeg.mjs [target]` then `npx electron-builder`: package into `dist/`. FFmpeg sources are in `scripts/ffmpeg-sources.json`.
-- `--smoke` exposes `window.__veyra` (store, transports, engine) for test scripts.
+- `--smoke` exposes `window.__veyra` (store, transports, engine) for test scripts. The app opens on the start screen; the e2e `launch()` helper clicks Create unless given `{ home: true }`.
+- `Veyra --uninstall [--purge]`: same as Settings, Uninstall (`src/main/uninstall.ts`); CI uses it on every package.
+- `scripts/build-install.sh` / `.ps1`: one-line build from source and install on a user's machine; tested by `build-from-source.yml`.
 
 ## Layout
 

@@ -17,6 +17,7 @@ import { COMMANDS, keysFor, keyLabel, setCustomKeys, eventKey } from '../service
 import { Modal, Button, Select, NumberField, Checkbox, Switch, Segmented, TextField, cx, Kbd } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Markdown } from '../ui/Markdown';
+import { ProjectList, useRecentProjects, useSyncedProjects, ago, type ProjectRow } from './ProjectList';
 import logo from '../assets/logo.svg';
 
 export function Dialogs() {
@@ -44,92 +45,18 @@ export function Dialogs() {
       return <SettingsDialog close={close} tab="shortcuts" />;
     case 'about':
       return <AboutDialog close={close} />;
+    case 'uninstall':
+      return <UninstallDialog close={close} />;
     case 'export':
       return null;
   }
 }
 
-function ago(ms: number) {
-  const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(ms).toLocaleString();
-}
-
-interface ProjectRow {
-  path: string;
-  name: string;
-  when: number;
-  device?: string;
-  missing?: boolean;
-}
-
 function ProjectsDialog({ close }: { close: () => void }) {
   const sync = useSettings((s) => s.syncFolder);
-  const current = useEditor((s) => s.projectPath);
-  const [recent, setRecent] = useState<ProjectRow[] | null>(null);
-  const [synced, setSynced] = useState<ProjectRow[] | null>(null);
-  useEffect(() => {
-    void window.veyra.project.recent().then((r) => setRecent(r.map((x) => ({ path: x.path, name: x.name, when: x.openedAt, missing: !x.exists }))));
-  }, []);
-  useEffect(() => {
-    if (!sync) return setSynced(null);
-    let alive = true;
-    void (async () => {
-      const rows: ProjectRow[] = [];
-      const visit = async (dir: string, depth: number) => {
-        const list = await window.veyra.fs.list(dir).catch(() => []);
-        for (const e of list) {
-          if (e.isDirectory && depth < 2) await visit(e.path, depth + 1);
-          else if (!e.isDirectory && e.name.toLowerCase().endsWith('.veyra')) {
-            const h = await window.veyra.project.peek(e.path).catch(() => null);
-            rows.push({ path: e.path, name: h?.name ?? e.name.replace(/\.veyra$/i, ''), when: h?.savedAt ?? e.mtimeMs, device: h?.device });
-          }
-        }
-      };
-      await visit(sync, 0);
-      if (alive) setSynced(rows.sort((a, b) => b.when - a.when));
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [sync]);
-  const open = (p: string) => {
-    close();
-    void openProject(p);
-  };
-  const list = (rows: ProjectRow[], removable: boolean) => (
-    <div className="dlg-list">
-      {rows.map((r) => (
-        <div key={r.path} className={cx('dlg-list-row', !r.missing && 'selectable', r.path === current && 'on')} onClick={() => !r.missing && open(r.path)} title={r.path}>
-          <Icon name="film" size={14} />
-          <span className="grow proj-row">
-            <span className={cx(r.missing && 'muted')}>{r.name}</span>
-            <span className="dlg-path">
-              <bdi>{dirName(r.path)}</bdi>
-            </span>
-          </span>
-          <span className="muted tnum">
-            {r.missing ? 'Not found' : `${r.device ? `${r.device}, ` : ''}${ago(r.when)}`}
-          </span>
-          {removable && r.missing && (
-            <Button
-              small
-              variant="ghost"
-              onClick={async (e) => {
-                e.stopPropagation();
-                await window.veyra.project.removeRecent(r.path);
-                setRecent((x) => x?.filter((y) => y.path !== r.path) ?? null);
-              }}
-            >
-              Remove
-            </Button>
-          )}
-        </div>
-      ))}
-    </div>
-  );
+  const [recent, removeRecent] = useRecentProjects();
+  const synced = useSyncedProjects();
+  const list = (rows: ProjectRow[], removable: boolean) => <ProjectList rows={rows} onOpen={close} onRemove={removable ? (p) => void removeRecent(p) : undefined} />;
   return (
     <Modal title="Open project" onClose={close} width={640}>
       <div className="share-body">
@@ -158,6 +85,55 @@ function ProjectsDialog({ close }: { close: () => void }) {
         <span className="grow" />
         <Button onClick={() => { close(); void openProject(); }}>Browse…</Button>
       </div>
+    </Modal>
+  );
+}
+
+function UninstallDialog({ close }: { close: () => void }) {
+  const [target, setTarget] = useState<Awaited<ReturnType<typeof window.veyra.app.uninstallTarget>> | null>(null);
+  const [purge, setPurge] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void window.veyra.app.uninstallTarget().then(setTarget);
+  }, []);
+  const run = async () => {
+    setBusy(true);
+    if (!(await prepareForRestart('uninstalling Veyra'))) return setBusy(false);
+    try {
+      await window.veyra.app.uninstall(purge);
+    } catch (e) {
+      setBusy(false);
+      toast(`Couldn't uninstall: ${(e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error');
+    }
+  };
+  return (
+    <Modal
+      title="Uninstall Veyra"
+      onClose={close}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => void run()} disabled={busy || !target?.ok}>
+            {busy ? 'Uninstalling…' : 'Quit and uninstall'}
+          </Button>
+        </>
+      }
+    >
+      {target == null ? (
+        <p className="muted">Finding this copy of Veyra…</p>
+      ) : !target.ok ? (
+        <p>{target.reason}</p>
+      ) : (
+        <div className="form-stack">
+          <p>
+            Veyra quits and removes <bdi className="dlg-path">{target.path}</bdi>. Your projects, media and exports stay where you saved them.
+          </p>
+          <Checkbox label="Also delete Veyra's settings, caches, crash recovery and version history" checked={purge} onChange={setPurge} />
+          <p className="form-help">Version history keeps earlier saves of your projects. Leave this off to keep it and your settings for when you install Veyra again.</p>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -510,13 +486,19 @@ function SettingsDialog({ close, tab }: { close: () => void; tab?: string }) {
               <span />
               <p className="form-help">Every save is also kept in version history. Unsaved changes are journaled continuously, so a crash never loses more than a moment of work.</p>
               <label>On launch</label>
-              <Checkbox label="Reopen the last project" checked={s.reopenLastProject} onChange={(v) => set({ reopenLastProject: v })} />
+              <Segmented value={s.openAtStart} onChange={(v) => set({ openAtStart: v })} options={[{ value: 'home', label: 'Start screen' }, { value: 'last', label: 'Last project' }]} />
               <label>Time display</label>
               <Segmented value={s.timecodeDisplay} onChange={(v) => set({ timecodeDisplay: v })} options={[{ value: 'timecode', label: 'Timecode' }, { value: 'frames', label: 'Frames' }, { value: 'seconds', label: 'Seconds' }]} />
               <label>This device</label>
               <TextField value={s.deviceName} placeholder="Name shown to other devices" onCommit={(v) => set({ deviceName: v })} />
               <label>Confirmations</label>
               <Checkbox label="Ask before removing media that's used in sequences" checked={s.confirmDelete} onChange={(v) => set({ confirmDelete: v })} />
+              <label>Uninstall</label>
+              <div>
+                <Button variant="danger" onClick={() => useEditor.setState({ dialog: { kind: 'uninstall' } })}>
+                  Uninstall Veyra…
+                </Button>
+              </div>
             </div>
           )}
           {t === 'playback' && (

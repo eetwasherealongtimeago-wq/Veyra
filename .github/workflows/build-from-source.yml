@@ -1,0 +1,73 @@
+# Runs the build-from-source one-liners exactly as the README gives them (piped from
+# raw.githubusercontent.com, for this commit) on clean macOS and Windows runners, with no Node.js
+# set up, so the Node download path is tested too. Then checks the installed app starts.
+name: build from source
+on:
+  push:
+    paths:
+      - scripts/build-install.*
+      - install.sh
+      - install.ps1
+      - package.json
+      - package-lock.json
+      - electron-builder.yml
+      - scripts/fetch-ffmpeg.mjs
+      - scripts/ffmpeg-sources.json
+      - .github/workflows/build-from-source.yml
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-from-source-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    # Intel: GitHub's Apple Silicon runners are often short of capacity. (No GPU here, so the
+    # start-up check reports WebGL2 unavailable; everything else must pass.)
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - name: Build and install with the one-liner
+        env:
+          VEYRA_REF: ${{ github.sha }}
+          VEYRA_DOWNLOAD_NODE: '1'
+          VEYRA_INSTALL_DIR: ${{ runner.temp }}/Applications
+          VEYRA_NO_OPEN: '1'
+        run: curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/scripts/build-install.sh" | sh
+      - name: Check the installed app
+        run: |
+          app="$RUNNER_TEMP/Applications/Veyra.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/Resources/bin/ffmpeg" -hide_banner -version | head -n 1
+          VEYRA_SELF_TEST_OUT="$PWD/selftest.json" "$app/Contents/MacOS/Veyra" --self-test || true
+          cat selftest.json
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync("selftest.json", "utf8"));
+            const failures = r.failures.filter((f) => f !== "WebGL2 unavailable");
+            if (failures.length) { console.error("Self-test failed:", failures.join("; ")); process.exit(1); }'
+          test ! -e "$HOME/Library/Caches/Veyra/build/src" || { echo "::error::the build folder was not cleaned up"; exit 1; }
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Build and install with the one-liner
+        shell: powershell
+        env:
+          VEYRA_REF: ${{ github.sha }}
+          VEYRA_DOWNLOAD_NODE: '1'
+          VEYRA_NO_OPEN: '1'
+        run: irm "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/scripts/build-install.ps1" | iex
+      - name: Check the installed app
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Veyra\Veyra.exe'
+          if (-not (Test-Path $exe)) { throw "$exe is missing" }
+          $env:VEYRA_SELF_TEST_OUT = Join-Path $env:RUNNER_TEMP 'selftest.json'
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
+          Get-Content $env:VEYRA_SELF_TEST_OUT
+          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'Veyra\build\src')) { throw 'the build folder was not cleaned up' }

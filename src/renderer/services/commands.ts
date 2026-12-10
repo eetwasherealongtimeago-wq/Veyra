@@ -7,7 +7,7 @@ import { settings, setSettings, type Settings } from '../state/settings';
 import { store } from '../state/project';
 import * as E from './edit';
 import { program, source, activeTransport } from './transport';
-import { newProject, openProject, save, revealProject } from './session';
+import { newProject, openProject, closeProject, save, revealProject } from './session';
 import { importMedia, MEDIA_FILTERS } from './media';
 import type { MenuItemSpec } from '@shared/ipc';
 
@@ -45,6 +45,7 @@ export const COMMANDS: Command[] = [
   { id: 'file.new', label: 'New project', group: 'File', keys: ['Mod+Alt+N'], run: () => void newProject(), global: true },
   { id: 'file.open', label: 'Open project…', group: 'File', keys: ['Mod+O'], run: () => void openProject(), global: true },
   { id: 'file.projects', label: 'Recent and synced projects…', group: 'File', keys: ['Mod+Shift+O'], run: () => useEditor.setState({ dialog: { kind: 'projects' } }), global: true },
+  { id: 'file.close', label: 'Close project', group: 'File', keys: ['Mod+Alt+W'], run: () => void closeProject(), enabled: () => !editor().home, global: true },
   { id: 'file.save', label: 'Save', group: 'File', keys: ['Mod+S'], run: () => void save(), global: true },
   { id: 'file.saveAs', label: 'Save as…', group: 'File', keys: ['Mod+Shift+S'], run: () => void save({ as: true }), global: true },
   { id: 'file.import', label: 'Import media…', group: 'File', keys: ['Mod+I'], run: () => void importDialog(), global: true },
@@ -284,7 +285,7 @@ export function installShortcuts() {
 
 /** Menu structure (custom title-bar menus on Windows/Linux, native menu on macOS). */
 export const MENUS: { label: string; items: (string | '-')[] }[] = [
-  { label: 'File', items: ['file.new', 'file.open', 'file.projects', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'file.import', 'file.importFolder', 'file.relink', '-', 'file.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
+  { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'file.import', 'file.importFolder', 'file.relink', '-', 'file.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
   { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInsert', 'edit.delete', 'edit.rippleDelete', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.split', 'edit.splitAll', 'edit.rippleStart', 'edit.rippleEnd', 'edit.link', 'edit.enable'] },
   { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'mark.matchFrame'] },
   { label: 'Sequence', items: ['seq.new', 'seq.settings', '-', 'seq.addVideo', 'seq.addAudio', '-', 'mark.in', 'mark.out', 'mark.clip', 'mark.clear', 'mark.marker', '-', 'tl.snap', 'tl.linked', 'tl.zoomIn', 'tl.zoomOut', 'tl.zoomFit'] },

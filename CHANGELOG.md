@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- A start screen when Veyra opens: create a named project, open a project or package, or pick from recent and synced projects. File, Close project returns to it. Settings, General, On launch can reopen the last project instead.
+- Uninstall from Settings, General, optionally deleting settings, caches and version history. `install.sh --uninstall --purge` and `VEYRA_PURGE` do the same from a terminal.
+- Build and install from source with one command on macOS (`scripts/build-install.sh`) or Windows (`scripts/build-install.ps1`), no developer tools needed.
+- Releases can build the Apple Silicon version on an Intel runner when GitHub has no Apple Silicon runner free.
+
 ## 0.1.0
 
 The first release.

@@ -106,7 +106,7 @@ test('recovers unsaved work after a crash', async () => {
   v.app.process().kill('SIGKILL');
   await new Promise((r) => setTimeout(r, 500));
 
-  const again = await launch({ userData: v.userData });
+  const again = await launch({ userData: v.userData, home: true });
   try {
     await expect(again.win.locator('.modal')).toContainText(/unsaved|Recover/i);
     await again.win.locator('.modal .btn', { hasText: /Recover/ }).first().click();

@@ -238,6 +238,10 @@ export interface VeyraAPI {
     showItemInFolder(path: string): Promise<void>;
     relaunch(): Promise<void>;
     quit(): Promise<void>;
+    /** Where this installed copy is, or why it can't remove itself (e.g. running from source). */
+    uninstallTarget(): Promise<{ ok: true; path: string } | { ok: false; reason: string }>;
+    /** Remove Veyra (and with purge, its settings, caches and version history), then exit. */
+    uninstall(purge: boolean): Promise<void>;
     setTitle(title: string): void;
     setDocumentEdited(edited: boolean): void;
     onMenuCommand(cb: (cmd: MenuCommand) => void): () => void;

@@ -41,12 +41,19 @@ export async function runSelfTest(win: BrowserWindow) {
     if (!binPath('ffprobe')) failures.push('ffprobe not found');
 
     report.renderer = await win.webContents.executeJavaScript(`(async () => {
-      // Give a slow machine (or a CI runner drawing in software) time to render the editor.
-      for (let i = 0; i < 100 && !(document.querySelector('.titlebar') && document.querySelector('.timeline')); i++) await new Promise((r) => setTimeout(r, 200));
+      // Give a slow machine (or a CI runner drawing in software) time to render. Veyra opens on the
+      // start screen (or the last project, if chosen in Settings); from the start screen, Create opens
+      // an empty untitled project so the editor itself is checked too.
+      const wait = async (sel) => { for (let i = 0; i < 100 && !document.querySelector(sel); i++) await new Promise((r) => setTimeout(r, 200)); return !!document.querySelector(sel); };
+      await wait('.titlebar .tb-logo');
+      const home = await wait('.home, .timeline') && !!document.querySelector('.home');
+      if (home) document.querySelector('.home .btn-primary')?.click();
+      await wait('.timeline');
       const gl = document.createElement('canvas').getContext('webgl2');
       const enc = async (codec) => { try { return (await VideoEncoder.isConfigSupported({ codec, width: 1920, height: 1080, bitrate: 8e6, framerate: 30 })).supported; } catch { return false; } };
       const dec = async (codec) => { try { return (await VideoDecoder.isConfigSupported({ codec, codedWidth: 1920, codedHeight: 1080 })).supported; } catch { return false; } };
       return {
+        startScreen: home,
         ui: !!document.querySelector('.titlebar') && !!document.querySelector('.timeline'),
         webgl2: !!gl,
         gpu: gl ? (gl.getExtension('WEBGL_debug_renderer_info') ? gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL) : 'unknown') : null,

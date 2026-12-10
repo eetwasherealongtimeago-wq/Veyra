@@ -4,7 +4,8 @@ import { create } from 'zustand';
 export interface Settings {
   autosave: boolean;
   autosaveDelaySec: number;
-  reopenLastProject: boolean;
+  /** What Veyra shows when it starts: the start screen, or the last project. */
+  openAtStart: 'home' | 'last';
   lastProjectPath: string | null;
   scrubAudio: boolean;
   previewQuality: 'auto' | 'full' | 'half' | 'quarter';
@@ -29,7 +30,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   autosave: true,
   autosaveDelaySec: 30,
-  reopenLastProject: true,
+  openAtStart: 'home',
   lastProjectPath: null,
   scrubAudio: true,
   previewQuality: 'auto',
