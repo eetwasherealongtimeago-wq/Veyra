@@ -3,6 +3,7 @@
  * Conventions: all intermediate textures are premultiplied RGBA, uv.y = 0 is the TOP
  * row of the image (only the final present pass flips for the screen).
  */
+import { GLSL_TO_SDR } from '@core/hdr';
 
 const COMMON = `
 precision highp float;
@@ -58,13 +59,17 @@ uniform sampler2D u_src;
 void main() { o = unpremul(texture(u_src, v_uv)); }`;
 
 /** Upload conversion: straight-alpha source → premultiplied, optional flip for canvas/image sources. */
+/** Source import: premultiplies, and converts HDR or BT.2020 video to Rec. 709 SDR (core/hdr.ts). */
 export const FS_IMPORT = `#version 300 es
 ${COMMON}
 uniform sampler2D u_src;
 uniform int u_premultiplied;
+${GLSL_TO_SDR}
 void main() {
   vec4 c = texture(u_src, v_uv);
-  o = u_premultiplied == 1 ? c : vec4(c.rgb * c.a, c.a);
+  vec4 p = u_premultiplied == 1 ? c : vec4(c.rgb * c.a, c.a);
+  if (u_transfer != 0 && p.a > 0.0) p.rgb = toSdr(p.rgb / p.a) * p.a;
+  o = p;
 }`;
 
 export const FS_SOLID = `#version 300 es

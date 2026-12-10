@@ -1,5 +1,6 @@
 /** Main-thread client for the analysis workers (a small pool). */
 import type { AnalysisRequest, MbProbe, MotionResult, TrackPose, TrackResult } from './analysis.worker';
+import type { SourceColor } from '@core/hdr';
 export type { TrackPose, TrackResult };
 type DistOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
 
@@ -54,11 +55,11 @@ export function mbProbe(path: string): Promise<MbProbe> {
 }
 
 /** Thumbnails at media times (seconds). Calls back per frame as they decode. */
-export function thumbnails(path: string, times: number[], height: number, onThumb: (t: number, bmp: ImageBitmap) => void): Promise<void> {
+export function thumbnails(path: string, times: number[], height: number, onThumb: (t: number, bmp: ImageBitmap) => void, color?: SourceColor): Promise<void> {
   // pin by path so one worker reuses its decoder for the same file
   let h = 0;
   for (let i = 0; i < path.length; i++) h = (h * 31 + path.charCodeAt(i)) | 0;
-  return P().run({ type: 'thumbs', path, times, height }, (m) => onThumb(m.t, m.bitmap), Math.abs(h));
+  return P().run({ type: 'thumbs', path, times, height, color }, (m) => onThumb(m.t, m.bitmap), Math.abs(h));
 }
 
 export interface Peaks {

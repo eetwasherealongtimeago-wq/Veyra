@@ -25,6 +25,7 @@ import { VideoReader, covers, type FrameInfo } from '../decode/videoReader';
 import { renderText } from './text';
 import { inflate, maskFrameAt, maskHeaderSize, parseMaskHeader, unpackMaskFrame, type MaskHeader } from '@core/maskfile';
 import { followedWindow, stabilizeCorrection, textureWarp } from '@core/tracking';
+import { sourceColor, type SourceColor } from '@core/hdr';
 
 export interface ViewParams {
   /** 0 = fit to canvas, otherwise zoom factor relative to 1:1 pixels */
@@ -487,12 +488,14 @@ export class Renderer {
   }
 
   /** Import a source texture into a premultiplied float target of the given size. */
-  private importTex(src: SourceTex, w: number, h: number): Target {
+  private importTex(src: SourceTex, w: number, h: number, color?: SourceColor): Target {
     const out = this.pool.get(w, h);
     out.bind();
     const p = this.use('import');
     this.bindTex(p, 'u_src', src.tex, 0);
     this.gl.uniform1i(p.u('u_premultiplied'), src.premultiplied ? 1 : 0);
+    this.gl.uniform1i(p.u('u_transfer'), color?.transfer ?? 0);
+    this.gl.uniform1i(p.u('u_wide'), color?.wide ? 1 : 0);
     this.draw();
     return out;
   }
@@ -558,7 +561,7 @@ export class Renderer {
           if (f) {
             if (srcT < f.start - 0.05 || srcT >= f.end + 0.05) this.stats.missingFrames++;
             const st = this.uploadFrame(clip.id, f);
-            tgt = this.importTex(st, w, h);
+            tgt = this.importTex(st, w, h, sourceColor(m.video));
           } else this.stats.missingFrames++;
         }
       } else return null;

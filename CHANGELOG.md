@@ -16,6 +16,7 @@
 - A new proxy or optimized copy is played straight away. Before, a clip already shown kept reading the original until it left the viewer.
 - Rebuild proxy makes a new proxy instead of reusing the old file, and a proxy that leaves out an audio stream FFmpeg can't decode plays the right stream for each clip.
 - Subject masks of rotated videos line up with the picture.
+- HDR video from phones (HLG, and PQ for Dolby Vision and HDR10) looked flat and dull, because its signal was shown as if it were SDR. It is now converted to SDR in the viewer, thumbnails and exports: reference white goes to SDR white, brighter highlights roll off smoothly, and BT.2020 colors are converted to Rec. 709. The Inspector shows when a file is HDR.
 
 ## 0.2.0
 

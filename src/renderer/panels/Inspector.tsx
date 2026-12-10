@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Draft } from 'immer';
 import type { Clip, Effect, MediaAudioInfo, MediaItem, Param, Sequence, TextStyle, Transition, BlendMode, FitMode, Interp } from '@core/model';
+import { colorDescription } from '@core/hdr';
 import { EFFECTS, EFFECT_MAP, BLEND_MODES, TRANSITIONS, type ParamSpec } from '@core/effects';
 import { createEffect } from '@core/effects';
 import { isVisibleColor, parseColor, toHex } from '@core/color';
@@ -783,7 +784,7 @@ function MediaInfo({ m }: { m: MediaItem }) {
     rows.push(['Resolution', `${m.video.width} × ${m.video.height}${m.video.rotation ? ` (rotated ${m.video.rotation}°)` : ''}`]);
     if (m.kind === 'video') rows.push(['Frame rate', `${rateLabel(m.video.frameRate)} fps${m.video.vfr ? ' (variable)' : ''}`]);
     rows.push(['Codec', `${codecLabel(m.video.codec)}${m.video.bitDepth > 8 ? `, ${m.video.bitDepth}-bit` : ''}${m.video.hasAlpha ? ', alpha' : ''}`]);
-    if (m.video.colorTransfer || m.video.colorPrimaries) rows.push(['Color', [m.video.colorPrimaries, m.video.colorTransfer].filter(Boolean).join(' / ')]);
+    if (m.video.colorTransfer || m.video.colorPrimaries) rows.push(['Color', colorDescription(m.video) ?? [m.video.colorPrimaries, m.video.colorTransfer].filter(Boolean).join(' / ')]);
   }
   if (m.audio) {
     rows.push(['Audio', `${codecLabel(m.audio.codec)}, ${m.audio.sampleRate / 1000} kHz, ${m.audio.channels} ch${m.audio.streams > 1 ? `, ${m.audio.streams} streams` : ''}`]);

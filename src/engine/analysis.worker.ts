@@ -6,10 +6,12 @@ import { parseAudioKey } from '@core/audiostreams';
 import { frameMotion, pyramid, toGray, type Gray, type Level } from './track/motion';
 import { stepRegion, type RegionState } from './track/region';
 import type { Sim } from '@core/tracking';
+import type { SourceColor } from '@core/hdr';
+import { canDrawHdr, hdrThumbnails } from './hdrThumbs';
 
 export type AnalysisRequest =
   | { id: number; type: 'probe'; path: string }
-  | { id: number; type: 'thumbs'; path: string; times: number[]; height: number }
+  | { id: number; type: 'thumbs'; path: string; times: number[]; height: number; color?: SourceColor }
   | { id: number; type: 'peaks'; path: string; binsPerSec: number }
   /** Camera motion between consecutive frames, for stabilization. */
   | { id: number; type: 'motion'; path: string; fps: number; first: number; count: number }
@@ -103,7 +105,15 @@ async function probe(path: string): Promise<MbProbe> {
   return { container: fmt.name, duration, video, audio, audioTracks };
 }
 
-async function thumbs(id: number, path: string, times: number[], height: number) {
+async function thumbs(id: number, path: string, times: number[], height: number, color?: SourceColor) {
+  if (color && color.transfer !== 0 && canDrawHdr()) {
+    const track = (await openInput(path).video) as InputVideoTrack | null;
+    if (track && (await track.canDecode())) {
+      for await (const { i, bitmap } of hdrThumbnails(track, times, height, color)) ctx.postMessage({ id, partial: true, t: times[i], bitmap }, [bitmap]);
+      ctx.postMessage({ id, done: true });
+      return;
+    }
+  }
   const sink = await canvasSink(path, height);
   if (!sink) {
     ctx.postMessage({ id, done: true, error: 'not decodable' });
@@ -304,7 +314,7 @@ ctx.onmessage = async (e: MessageEvent<AnalysisRequest>) => {
   }
   try {
     if (r.type === 'probe') ctx.postMessage({ id: r.id, done: true, result: await probe(r.path) });
-    else if (r.type === 'thumbs') await thumbs(r.id, r.path, r.times, r.height);
+    else if (r.type === 'thumbs') await thumbs(r.id, r.path, r.times, r.height, r.color);
     else if (r.type === 'peaks') await peaks(r.id, r.path, r.binsPerSec);
     else if (r.type === 'motion') await motion(r.id, r.path, r.fps, r.first, r.count);
     else if (r.type === 'track') await track(r.id, r.path, r.fps, r.from, r.to, r.start);

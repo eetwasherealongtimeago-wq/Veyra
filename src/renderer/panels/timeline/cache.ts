@@ -1,5 +1,6 @@
 /** Thumbnail and waveform caches for the timeline (shared with the media pool). */
 import type { MediaItem } from '@core/model';
+import { sourceColor, type SourceColor } from '@core/hdr';
 import { thumbnails } from '@engine/analysis';
 import type { Peaks } from '@engine/analysis';
 import { peaksFor, playablePath } from '../../services/media';
@@ -57,6 +58,7 @@ export function thumbAt(m: MediaItem, sec: number, step: number): ImageBitmap | 
     } else {
       let s = queue.get(path);
       if (!s) queue.set(path, (s = new Set()));
+      colors.set(path, sourceColor(m.video));
       s.add(q);
       if (!flushScheduled) {
         flushScheduled = true;
@@ -106,13 +108,16 @@ function put(key: string, bmp: ImageBitmap) {
   notify();
 }
 
+/** How each queued file's frames are converted for display (HDR to SDR). */
+const colors = new Map<string, SourceColor>();
+
 function flushQueue() {
   flushScheduled = false;
   const jobs = [...queue.entries()];
   queue.clear();
   for (const [path, set] of jobs) {
     const times = [...set].sort((a, b) => a - b).slice(0, 60);
-    void thumbnails(path, times, THUMB_H * 2, (t, bmp) => put(`${path}@${t.toFixed(3)}`, bmp)).catch(() => {
+    void thumbnails(path, times, THUMB_H * 2, (t, bmp) => put(`${path}@${t.toFixed(3)}`, bmp), colors.get(path)).catch(() => {
       for (const t of times) pending.delete(`${path}@${t.toFixed(3)}`);
     });
   }
