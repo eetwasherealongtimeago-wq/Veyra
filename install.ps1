@@ -86,6 +86,8 @@ try {
   $p = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
   if ($p.ExitCode -ne 0) { Fail "the installer exited with code $($p.ExitCode)" }
   if (-not (Test-Path -LiteralPath $exe)) { Fail "Veyra.exe was not found in $installDir after installing" }
+  # A local installer has no release tag; take the version from the program itself.
+  if ($version -eq 'local') { $v = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion; if ($v) { $version = $v } }
 
   # Start once, hidden, and check the editor and its media tools work.
   $report = Join-Path $tmp 'selftest.json'

@@ -65,7 +65,19 @@ await pipeline(Readable.fromWeb(res.body), createWriteStream(archive));
 
 const sha = createHash('sha256').update(readFileSync(archive)).digest('hex');
 if (src.sha256 && src.sha256 !== sha) throw new Error(`Checksum mismatch for ${asset.name}: expected ${src.sha256}, got ${sha}`);
-if (!src.sha256) console.log(`::notice::${target} FFmpeg is not pinned. To pin it, set "tag": "${rel.tag_name}" and "sha256": "${sha}" in scripts/ffmpeg-sources.json`);
+if (!src.sha256) {
+  // Rolling releases (BtbN's "latest" is rebuilt daily) can't be pinned; check the
+  // download against the checksum file the builder publishes with the release instead.
+  const sums = rel.assets.find((a) => a.name === `${asset.name}.sha256` || a.name === `${asset.name}.sha256sum` || /^(checksums\.sha256|sha256sums(\.txt)?)$/i.test(a.name));
+  if (!sums) throw new Error(`${src.repo} ${rel.tag_name} publishes no checksum for ${asset.name}; pin "sha256" in scripts/ffmpeg-sources.json`);
+  const text = await (await fetch(sums.browser_download_url, { headers: { 'user-agent': 'veyra-build' } })).text();
+  const line = text.split(/\r?\n/).find((l) => l.trim().endsWith(asset.name) || /^[0-9a-f]{64}\s*$/i.test(l.trim()));
+  const published = line?.trim().slice(0, 64).toLowerCase();
+  if (!published || !/^[0-9a-f]{64}$/.test(published)) throw new Error(`No checksum for ${asset.name} in ${sums.name}`);
+  if (published !== sha) throw new Error(`Checksum mismatch for ${asset.name}: ${sums.name} says ${published}, got ${sha}`);
+  console.log(`Matches the checksum in ${sums.name} published with ${src.repo} ${rel.tag_name}`);
+  if (src.tag !== 'latest') console.log(`::notice::${target} FFmpeg is not pinned. To pin it, set "sha256": "${sha}" in scripts/ffmpeg-sources.json`);
+}
 
 // Unpack (bsdtar on macOS/Windows reads zip and xz; on Linux use unzip for zip).
 const x = join(work, 'x');

@@ -5,6 +5,7 @@ import { useProject, store } from '../state/project';
 import { useSettings, setSettings } from '../state/settings';
 import { COMMAND_MAP, MENUS, isMac, keysFor, runCommand, nativeMenuSpec } from '../services/commands';
 import { MenuHost, TooltipHost, Split, IconButton, showMenu, cx, type MenuItem } from '../ui/controls';
+import { gpuInfo, SOFTWARE_TIP } from '../services/gpu';
 import { Icon } from '../ui/Icon';
 import { MediaPool } from '../panels/MediaPool';
 import { Viewer } from '../panels/Viewer';
@@ -290,6 +291,11 @@ function StatusBar() {
       {seq && (
         <span className="sb-item tnum">
           {seq.width}×{seq.height}, {(seq.frameRate.num / seq.frameRate.den).toFixed(seq.frameRate.den === 1 ? 0 : 3)} fps
+        </span>
+      )}
+      {gpuInfo().software && (
+        <span className="sb-item warn" data-tip={SOFTWARE_TIP}>
+          Software rendering
         </span>
       )}
       <span className="sb-item">{lastSaved ? (ago === 0 ? 'Saved just now' : `Saved ${ago} min ago`) : 'Recovery journal active'}</span>

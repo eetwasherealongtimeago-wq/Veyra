@@ -8,6 +8,7 @@ import { initSession, startup } from './services/session';
 import { installShortcuts } from './services/commands';
 import { initLan } from './services/lan';
 import { initUpdates } from './services/updates';
+import { initGpuCheck } from './services/gpu';
 
 async function boot() {
   const info = await window.veyra.app.info();
@@ -25,6 +26,7 @@ async function boot() {
 <App />
   );
   window.veyra.app.reportReady();
+  initGpuCheck(info.smoke);
   await startup();
 }
 

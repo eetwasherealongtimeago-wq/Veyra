@@ -15,6 +15,10 @@ const smoke = process.argv.includes('--smoke');
 app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer,PlatformHEVCDecoderSupport,Vulkan');
 app.commandLine.appendSwitch('enable-unsafe-webgpu');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
+// With no usable GPU (virtual machines, remote sessions) let WebGL fall back to
+// SwiftShader instead of failing; Veyra loads only its own pages, so the JIT
+// renderer isn't exposed to web content. The UI says when this happens.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 app.commandLine.appendSwitch('force-color-profile', 'srgb');
 // No background calls to Google component/update servers: Veyra makes no network requests you didn't ask for.
 app.commandLine.appendSwitch('disable-component-update');
@@ -23,6 +27,11 @@ if (process.env.VEYRA_USER_DATA) app.setPath('userData', process.env.VEYRA_USER_
 prepareSelfTest();
 
 registerSchemes();
+
+// macOS and Windows spell-check with the system; on Linux Chromium would download
+// Hunspell dictionaries from Google. Turn it off as each session is created, before
+// it loads any dictionary.
+if (process.platform === 'linux') app.on('session-created', (s) => s.setSpellCheckerEnabled(false));
 
 if (!smoke && !selfTest && !process.env.VEYRA_ALLOW_MULTI && !app.requestSingleInstanceLock()) {
   app.quit();
@@ -102,8 +111,6 @@ app.whenReady().then(async () => {
     }
     cb({ responseHeaders: headers });
   });
-  // macOS and Windows spell-check with the system; on Linux Chromium would download Hunspell dictionaries from Google.
-  if (process.platform === 'linux') session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'media'].includes(permission));
   });

@@ -57,6 +57,8 @@ export async function runSelfTest(win: BrowserWindow) {
       };
     })()`);
     const r = report.renderer as Record<string, unknown>;
+    // Informational: WebGL works, but without a GPU (SwiftShader/llvmpipe), so playback is slower.
+    r.softwareRendering = typeof r.gpu === 'string' && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(r.gpu);
     if (!r.ui) failures.push('editor UI did not render');
     if (!r.webgl2) failures.push('WebGL2 unavailable');
     if (!r.crossOriginIsolated) failures.push('page is not cross-origin isolated');

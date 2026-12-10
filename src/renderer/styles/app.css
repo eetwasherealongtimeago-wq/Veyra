@@ -63,8 +63,8 @@
 .viewer:not(.active) .panel-title { color: var(--text-2); }
 .viewer-stage { position: relative; flex: 1; min-height: 0; background: var(--viewer); overflow: hidden; }
 .viewer-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.viewer-stage .viewer-empty { inset: 0; }
-.safe-guides { position: absolute; pointer-events: none; }
+.viewer-stage .viewer-empty { inset: 0; z-index: 1; }
+.safe-guides { position: absolute; pointer-events: none; z-index: 1; }
 .safe-action, .safe-title { position: absolute; border: 1px solid rgba(255, 255, 255, 0.35); }
 .safe-action { inset: 3.5% 3.5%; }
 .safe-title { inset: 10% 10%; border-style: dashed; border-color: rgba(255, 255, 255, 0.25); }
@@ -287,7 +287,7 @@
 /* ---------- scopes ---------- */
 .scope-stage { position: relative; flex: 1; min-height: 0; background: var(--viewer); }
 .scope-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.scope-stage .viewer-empty { inset: 0; }
+.scope-stage .viewer-empty { inset: 0; z-index: 1; }
 
 /* ---------- export ---------- */
 .export-tc { color: var(--text-2); font-variant-numeric: tabular-nums; padding-right: 6px; }

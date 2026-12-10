@@ -83,8 +83,11 @@ export function Viewer({ id, compact }: { id: ViewerId; compact?: boolean }) {
 
 function ViewerEmpty({ id }: { id: ViewerId }) {
   const hasSource = useEditor((s) => !!s.source.mediaId);
-  const hasSeq = useProject((p) => !!p.activeSequenceId);
-  if (id === 'source' ? hasSource : hasSeq) return null;
+  const hasClips = useProject((p) => {
+    const seq = p.activeSequenceId ? p.sequences[p.activeSequenceId] : null;
+    return !!seq && Object.keys(seq.clips).length > 0;
+  });
+  if (id === 'source' ? hasSource : hasClips) return null;
   return (
     <div className="viewer-empty">
       {id === 'source' ? 'Double-click a clip in Media to view it here' : 'Drag media to the timeline to start editing'}
