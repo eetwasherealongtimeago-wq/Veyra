@@ -14,7 +14,7 @@ import { loadTitleFonts } from '@engine/render/fonts';
 import { actSeq, store, useProject } from '../state/project';
 import { useEditor } from '../state/editor';
 
-type Pt = [number, number];
+export type Pt = [number, number];
 
 interface Geometry {
   /** Visible (cropped) layer corners and the anchor point, in sequence pixels from the frame centre, y down. */
@@ -53,6 +53,56 @@ function naturalSize(p: Project, seq: Sequence, clip: Clip, lt: Time): Natural |
     return { w: l.width, h: l.height, metaRot: 0, fit: false, extraScale: l.scale, dy: l.dy };
   }
   return null;
+}
+
+/**
+ * Where a layer's pixels land in the sequence at clip time `lt`: `fwd` maps a point of the layer
+ * (its natural pixels, from its centre, y down, before the file's rotation) to sequence pixels
+ * from the frame centre, and `inv` maps back. Mirrors Renderer.compositeLayer.
+ */
+export function layerMapping(p: Project, seq: Sequence, clip: Clip, lt: number): { fwd: (q: Pt) => Pt; inv: (q: Pt) => Pt; n: Natural; scale: number; rot: number } | null {
+  const v = clip.video;
+  const n = naturalSize(p, seq, clip, lt);
+  if (!v || !n) return null;
+  const tr = v.transform;
+  const W = seq.settings.width;
+  const H = seq.settings.height;
+  const rot90 = Math.abs(n.metaRot) % 180 === 90;
+  const nw = rot90 ? n.h : n.w;
+  const nh = rot90 ? n.w : n.h;
+  let fx = 1;
+  let fy = 1;
+  if (n.fit) {
+    if (v.fit === 'fit') fx = fy = Math.min(W / nw, H / nh);
+    else if (v.fit === 'fill') fx = fy = Math.max(W / nw, H / nh);
+    else if (v.fit === 'stretch') {
+      fx = W / nw;
+      fy = H / nh;
+    }
+  }
+  const s = (evalParam(tr.scale, lt, 100) / 100) * n.extraScale;
+  const sx = fx * s * (evalParam(tr.scaleX, lt, 100) / 100) * (tr.flipH ? -1 : 1);
+  const sy = fy * s * (evalParam(tr.scaleY, lt, 100) / 100) * (tr.flipV ? -1 : 1);
+  const rot = ((evalParam(tr.rotation, lt, 0) + n.metaRot) * Math.PI) / 180;
+  const P: Pt = [evalParam(tr.x, lt, 0), evalParam(tr.y, lt, 0) + n.dy];
+  const A: Pt = [evalParam(tr.anchorX, lt, 0), evalParam(tr.anchorY, lt, 0)];
+  const c = Math.cos(rot);
+  const sn = Math.sin(rot);
+  return {
+    n,
+    scale: Math.sqrt(Math.abs(sx * sy)),
+    rot,
+    fwd: ([x, y]) => {
+      const u = sx * (x - A[0]);
+      const w = sy * (y - A[1]);
+      return [P[0] + c * u - sn * w, P[1] + sn * u + c * w];
+    },
+    inv: ([x, y]) => {
+      const dx = x - P[0];
+      const dy = y - P[1];
+      return [A[0] + (c * dx + sn * dy) / (sx || 1e-9), A[1] + (-sn * dx + c * dy) / (sy || 1e-9)];
+    },
+  };
 }
 
 function geometry(p: Project, seq: Sequence, clip: Clip, lt: number): Geometry | null {

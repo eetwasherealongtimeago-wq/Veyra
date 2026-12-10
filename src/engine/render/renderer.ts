@@ -7,7 +7,7 @@ import { sampleCurve, parseCube } from '@core/curves';
 import type { Clip, Effect, GradeNode, MediaItem, Project, Sequence, Transition } from '@core/model';
 import { evalParam, evalAny, ease } from '@core/params';
 import { FLICKS, type Time } from '@core/time';
-import { clipEnd, transitionRange } from '@core/timeline';
+import { clipEnd, sourceSeconds, transitionRange } from '@core/timeline';
 import {
   compile,
   createQuad,
@@ -24,6 +24,7 @@ import { openInput, mediaUrl } from '../decode/inputs';
 import { VideoReader, covers, type FrameInfo } from '../decode/videoReader';
 import { renderText } from './text';
 import { inflate, maskFrameAt, maskHeaderSize, parseMaskHeader, unpackMaskFrame, type MaskHeader } from '@core/maskfile';
+import { followedWindow, stabilizeCorrection, textureWarp } from '@core/tracking';
 
 export interface ViewParams {
   /** 0 = fit to canvas, otherwise zoom factor relative to 1:1 pixels */
@@ -50,9 +51,6 @@ interface SourceTex {
 
 const blendIndex = Object.fromEntries(BLEND_MODES.map((b) => [b.value, b.index]));
 const transitionIndex = Object.fromEntries(TRANSITIONS.map((t) => [t.kind, t.index]));
-
-/** 0.1 ms in flicks: see sourceTime. */
-const REVERSE_NUDGE = Math.round(FLICKS * 1e-4);
 
 export class Renderer {
   readonly gl: GL;
@@ -302,16 +300,7 @@ export class Renderer {
   }
 
   sourceTime(clip: Clip, t: Time, m?: MediaItem): number {
-    if (clip.freezeAt !== undefined && clip.freezeAt !== null) return clip.freezeAt / FLICKS;
-    const lt = t - clip.start;
-    let st: number;
-    if (clip.speed >= 0) st = clip.in + lt * clip.speed;
-    // Reversed, a frame interval maps to (in + (duration - lt - fd)·s, in + (duration - lt)·s].
-    // Sample just inside its upper end, so the first frame is the last one in the range and
-    // the last frame is `in`. 0.1 ms is well clear of the 1 µs boundary tolerance (EDGE).
-    else st = clip.in + (clip.duration - lt) * -clip.speed - REVERSE_NUDGE;
-    const dur = m ? m.duration : Infinity;
-    return Math.max(0, Math.min(st, dur - 1)) / FLICKS;
+    return sourceSeconds(clip, t, m?.duration);
   }
 
   private uploadFrame(key: string, f: FrameInfo): SourceTex {
@@ -621,7 +610,7 @@ export class Renderer {
     if (clip.video?.grade?.enabled) {
       for (const node of clip.video.grade.nodes) {
         if (!node.enabled) continue;
-        const next = this.gradeNode(tgt, node, false);
+        const next = this.gradeNode(tgt, this.nodeAt(clip, node, t), false);
         this.pool.release(tgt);
         tgt = next;
       }
@@ -640,6 +629,15 @@ export class Renderer {
       }
     }
     return { tgt, w, h, rotation, fitBase, extraOpacity, dy, extraScale };
+  }
+
+  /** A grade node with its window where its tracker has it at sequence time `t`. */
+  nodeAt(clip: Clip, node: GradeNode, t: Time): GradeNode {
+    if (!node.window.follow || !this.project || !clip.mediaId) return node;
+    const m = this.project.media[clip.mediaId];
+    if (!m?.video) return node;
+    const w = followedWindow(node.window, clip.video?.trackers, this.sourceTime(clip, t, m), m.video.height / m.video.width);
+    return w === node.window ? node : { ...node, window: w };
   }
 
   gradeNode(src: Target, node: GradeNode, showMask: boolean): Target {
@@ -835,6 +833,15 @@ export class Renderer {
         return pixel(21, [P('horizontal') ? 1 : 0, P('vertical') ? 1 : 0, 0, 0]);
       case 'lensDistortion':
         return pixel(22, [P('amount'), 0, 0, 0]);
+      case 'stabilize': {
+        if (srcT == null) return src;
+        const r = stabilizeCorrection(fx.params);
+        if (!r) return src;
+        // Frames outside the analysis (the clip was lengthened) hold the nearest analyzed warp.
+        const k = Math.max(0, Math.min(r.m.poses.length - 1, Math.floor(srcT * r.m.fps + 1e-4) - r.m.first));
+        const [b, c] = textureWarp(r.c, k, r.m.aspect);
+        return pixel(23, [0, 0, 0, 0], [...b, 0], [...c, 0]);
+      }
       case 'gaussianBlur':
         return this.blur(src, P('radius') * scale, (P('dims') as unknown as 'both') ?? 'both');
       case 'directionalBlur': {

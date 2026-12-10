@@ -8,7 +8,7 @@
 import { uid } from './ids';
 import type { Clip, Marker, Project, Sequence, Track, Transition } from './model';
 import { shiftKeys } from './params';
-import type { Time } from './time';
+import { FLICKS, type Time } from './time';
 
 export interface EditContext {
   /** Maximum source duration available for a clip (Infinity for stills/generators). */
@@ -738,4 +738,21 @@ export function duplicateSequence(seq: Sequence, name = `${seq.name} copy`): Seq
   }
   copy.transitions = nextTransitions;
   return copy;
+}
+
+/** 0.1 ms in flicks: see sourceSeconds. */
+const REVERSE_NUDGE = Math.round(FLICKS * 1e-4);
+
+/** The source time (seconds) a clip shows at sequence time `t`, as the renderer reads it. */
+export function sourceSeconds(clip: Clip, t: Time, mediaDuration?: Time): number {
+  if (clip.freezeAt !== undefined && clip.freezeAt !== null) return clip.freezeAt / FLICKS;
+  const lt = t - clip.start;
+  let st: number;
+  if (clip.speed >= 0) st = clip.in + lt * clip.speed;
+  // Reversed, a frame interval maps to (in + (duration - lt - fd)·s, in + (duration - lt)·s].
+  // Sample just inside its upper end, so the first frame is the last one in the range and
+  // the last frame is `in`. 0.1 ms is well clear of the 1 µs boundary tolerance (EDGE).
+  else st = clip.in + (clip.duration - lt) * -clip.speed - REVERSE_NUDGE;
+  const dur = mediaDuration ?? Infinity;
+  return Math.max(0, Math.min(st, dur - 1)) / FLICKS;
 }

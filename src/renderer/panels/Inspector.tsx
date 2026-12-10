@@ -16,6 +16,9 @@ import { program } from '../services/transport';
 import * as E from '../services/edit';
 import { createProxy, ensurePlayable, baseName, codecLabel } from '../services/media';
 import { analyzeMask, isAnalyzing, maskState, type MaskState } from '../services/matte';
+import { analyzeStabilize, stabilizeState, useStabilizeProgress } from '../services/stabilize';
+import { MAX_AUTO_ZOOM, trackedFrames, type Tracker } from '@core/tracking';
+import { addTracker, clearTrack, deleteTracker, followCandidates, followTracker, frameAt, renameTracker, setActiveTracker, stopTracking, track, useTrackProgress, useTrackerUi } from '../services/tracker';
 import { NumberField, Select, Checkbox, ColorField, IconButton, Button, Slider, showMenu, cx, Segmented, type MenuItem } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 
@@ -62,9 +65,18 @@ export function Inspector({ tabs }: { tabs?: ReactNode } = {}) {
   );
 }
 
-function Section({ title, children, right, defaultOpen = true, id }: { title: string; children: ReactNode; right?: ReactNode; defaultOpen?: boolean; id?: string }) {
+/** `count`: how many items the section lists; it opens when one is added, so the new one shows. */
+function Section({ title, children, right, defaultOpen = true, id, count }: { title: string; children: ReactNode; right?: ReactNode; defaultOpen?: boolean; id?: string; count?: number }) {
   const key = `insp:${id ?? title}`;
   const [open, setOpen] = useState(() => (localStorage.getItem(key) ?? (defaultOpen ? '1' : '0')) === '1');
+  const [seen, setSeen] = useState(count);
+  if (count !== seen) {
+    setSeen(count);
+    if (count != null && seen != null && count > seen && !open) {
+      localStorage.setItem(key, '1');
+      setOpen(true);
+    }
+  }
   return (
     <section className={cx('insp-sec', !open && 'closed')}>
       <header
@@ -302,8 +314,103 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
         </Section>
       )}
       {isVideo && <EffectStack seq={seq} clip={primary} target="video" />}
+      {!photo && isVideo && media?.kind === 'video' && <TrackingSection seq={seq} clip={primary} media={media} />}
       {audioClip && <EffectStack seq={seq} clip={audioClip} target="audio" />}
     </>
+  );
+}
+
+/** Object trackers on a video clip: place a box on the program viewer, track it, make things follow it. */
+function TrackingSection({ seq, clip, media }: { seq: Sequence; clip: Clip; media: MediaItem }) {
+  const trackers = clip.video?.trackers ?? [];
+  const active = useTrackerUi((s) => s.active);
+  return (
+    <Section title="Tracking" id="tracking" defaultOpen={trackers.length > 0} count={trackers.length} right={<IconButton icon="plus" tip="Add tracker" size={14} onClick={() => addTracker(seq.id, clip.id)} />}>
+      {!trackers.length && <div className="insp-hint">Add a tracker, put its box on something in the program viewer and track it. Titles, graphics and Color windows can then follow it.</div>}
+      {trackers.map((t) => (
+        <TrackerBlock key={t.id} seq={seq} clip={clip} media={media} t={t} active={active?.clipId === clip.id && active.id === t.id} />
+      ))}
+    </Section>
+  );
+}
+
+function TrackerBlock({ seq, clip, media, t, active }: { seq: Sequence; clip: Clip; media: MediaItem; t: Tracker; active: boolean }) {
+  const progress = useTrackProgress(t.id);
+  const playhead = useEditor((s) => s.playhead);
+  const [target, setTarget] = useState('');
+  const [scale, setScale] = useState(true);
+  const [rotation, setRotation] = useState(false);
+  const frames = trackedFrames(t);
+  const span = frames.length > 1 ? `${frames.length} frames` : 'Not tracked';
+  const candidates = followCandidates(seq, clip);
+  const tgt = candidates.find((c) => c.id === target) ?? candidates[0];
+  const frame = playhead >= clip.start && playhead < clipEnd(clip) ? frameAt(clip, media, playhead) : null;
+  const menu = (e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    showMenu(
+      [
+        { label: 'Clear track before the playhead', disabled: frame == null, run: () => frame != null && clearTrack(clip.id, t.id, frame, 'before') },
+        { label: 'Clear track after the playhead', disabled: frame == null, run: () => frame != null && clearTrack(clip.id, t.id, frame, 'after') },
+        { label: 'Delete tracker', run: () => deleteTracker(seq.id, clip.id, t.id) },
+      ],
+      r.right - 200,
+      r.bottom + 2,
+      { minWidth: 200 },
+    );
+  };
+  return (
+    <div className={cx('trk', active && 'active')} onPointerDown={() => !active && setActiveTracker(clip.id, t.id)}>
+      <div className="trk-head">
+        <IconButton
+          icon="tracker"
+          size={14}
+          active={active}
+          tip={active ? 'Hide the box on the viewer' : 'Show the box on the viewer, to place it'}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setActiveTracker(active ? null : clip.id, t.id)}
+        />
+        <input
+          className="field trk-name"
+          aria-label="Tracker name"
+          defaultValue={t.name}
+          key={t.name}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+          onBlur={(e) => e.target.value.trim() && e.target.value !== t.name && renameTracker(clip.id, t.id, e.target.value)}
+        />
+        <span className="insp-meta tnum trk-status" data-tip={progress == null && frames.length > 1 ? `${frames.length} frames tracked` : undefined}>
+          {progress != null ? `${Math.round(progress * 100)}%` : span}
+        </span>
+        {progress != null ? (
+          <Button small onClick={() => stopTracking(t.id)}>
+            Stop
+          </Button>
+        ) : (
+          <>
+            <IconButton icon="trackBack" tip="Track backward from the playhead" size={14} onClick={() => { setActiveTracker(clip.id, t.id); void track(seq.id, clip.id, t.id, -1); }} />
+            <IconButton icon="trackFwd" tip="Track forward from the playhead" size={14} onClick={() => { setActiveTracker(clip.id, t.id); void track(seq.id, clip.id, t.id, 1); }} />
+          </>
+        )}
+        <IconButton icon="more" tip="Tracker options" size={14} onClick={menu} />
+      </div>
+      {frames.length > 1 && candidates.length > 0 && (
+        <div className="trk-follow">
+          <Row label="Make follow">
+            <Select<string> value={tgt?.id ?? ''} options={candidates.map((c) => ({ value: c.id, label: c.name }))} onChange={setTarget} />
+          </Row>
+          <Row label="">
+            <Checkbox label="Scale" checked={scale} onChange={setScale} />
+            <Checkbox label="Rotation" checked={rotation} onChange={setRotation} />
+            <span className="grow" />
+            <Button small disabled={!tgt || progress != null} onClick={() => tgt && followTracker(seq.id, clip.id, t.id, tgt.id, { scale, rotation })}>
+              Follow
+            </Button>
+          </Row>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -439,7 +546,7 @@ function EffectStack({ seq, clip, target }: { seq: Sequence; clip: Clip; target:
     showMenu(target === 'audio' ? (items[0]?.submenu ?? []) : items, r.left, r.bottom + 2, { minWidth: 200 });
   };
   return (
-    <Section title={target === 'video' ? 'Video effects' : 'Audio effects'} id={`fx-${target}`} right={<IconButton icon="plus" tip="Add effect" size={14} onClick={addMenu} />}>
+    <Section title={target === 'video' ? 'Video effects' : 'Audio effects'} id={`fx-${target}`} count={effects.length} right={<IconButton icon="plus" tip="Add effect" size={14} onClick={addMenu} />}>
       {!effects.length && <div className="insp-hint">No effects. Use + to add one.</div>}
       {effects.map((fx, i) => (
         <EffectBlock key={fx.id} seq={seq} clip={clip} fx={fx} index={i} count={effects.length} listOf={listOf} />
@@ -490,6 +597,19 @@ function EffectParam({ seq, clip, fx, ps, setVal, acc }: { seq: Sequence; clip: 
   const playhead = useEditor((s) => s.playhead);
   const p = fx.params[ps.key] ?? { value: ps.default };
   const tRel = playhead - clip.start;
+  if (fx.type === 'stabilize' && ps.key === 'motion') return <StabilizeAnalysisRow seq={seq} clip={clip} fx={fx} />;
+  if (fx.type === 'stabilize' && ps.key === 'smoothness' && fx.params.method?.value === 'lock') return null;
+  if (fx.type === 'stabilize' && ps.key === 'crop') {
+    // How far it zooms in to keep the moved frame's edges out of view.
+    const st = stabilizeState(seq, clip, fx);
+    return (
+      <Row label={ps.label}>
+        <Checkbox checked={!!p.value} onChange={(v) => setVal(ps.key, v)} />
+        {st.kind === 'ok' && !!p.value && <span className="insp-meta tnum stab-zoom">{`Zooms to ${Math.round(Math.min(st.needed, MAX_AUTO_ZOOM) * 100)}%`}</span>}
+      </Row>
+    );
+  }
+  if (ps.kind === 'data') return null;
   if (ps.kind === 'bool') return <Row label={ps.label}><Checkbox checked={!!p.value} onChange={(v) => setVal(ps.key, v)} /></Row>;
   if (ps.kind === 'color') return <Row label={ps.label}><ColorField value={String(p.value)} onChange={(v) => setVal(ps.key, v)} /></Row>;
   if (fx.type === 'aiMask' && ps.key === 'mask') return <MaskAnalysisRow seq={seq} clip={clip} fx={fx} />;
@@ -562,6 +682,39 @@ function MaskAnalysisRow({ seq, clip, fx }: { seq: Sequence; clip: Clip; fx: Eff
       >
         {st?.kind === 'ok' ? 'Analyze again' : 'Analyze'}
       </Button>
+    </Row>
+  );
+}
+
+/** Status of a Stabilize effect's analysis, with the button that runs it. */
+function StabilizeAnalysisRow({ seq, clip, fx }: { seq: Sequence; clip: Clip; fx: Effect }) {
+  const progress = useStabilizeProgress(clip.id);
+  const st = stabilizeState(seq, clip, fx);
+  const pct = (z: number) => `${Math.round(z * 100)}%`;
+  const [text, tip, warn] =
+    st.kind === 'ok'
+      ? [
+          `${st.frames} ${st.frames === 1 ? 'frame' : 'frames'}`,
+          st.needed > MAX_AUTO_ZOOM ? `Hiding every edge would take ${pct(st.needed)} zoom, so edges show on the shakiest frames. More smoothing or Hold still with less shake helps.` : 'Motion for every frame the clip shows is measured.',
+          st.needed > MAX_AUTO_ZOOM,
+        ]
+      : st.kind === 'none'
+        ? ['Not analyzed', 'Analyze the clip once to measure how the camera moves.', true]
+        : ['Out of date', st.reason, true];
+  return (
+    <Row label="Analysis">
+      <span className={cx('mask-status', warn && progress == null && 'warn')} data-tip={progress != null ? undefined : tip}>
+        {progress != null ? `Analyzing ${Math.round(progress * 100)}%` : text}
+      </span>
+      {progress != null ? (
+        <Button small onClick={() => useEditor.getState().jobs[`stabilize-${clip.id}`]?.cancel?.()}>
+          Cancel
+        </Button>
+      ) : (
+        <Button small variant={st.kind === 'ok' ? 'default' : 'primary'} onClick={() => void analyzeStabilize(seq.id, clip.id, fx.id)}>
+          {st.kind === 'ok' ? 'Analyze again' : 'Analyze'}
+        </Button>
+      )}
     </Row>
   );
 }

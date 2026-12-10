@@ -4,8 +4,10 @@ import type { Draft } from 'immer';
 import type { Clip, CurvePoint, GradeNode, RGBY, Sequence } from '@core/model';
 import { defaultGradeNode } from '@core/factory';
 import { sampleCurve } from '@core/curves';
-import { clipsAt } from '@core/timeline';
-import { actSeq, useSequence } from '../state/project';
+import { clipEnd, clipsAt } from '@core/timeline';
+import { trackedFrames } from '@core/tracking';
+import { actSeq, useProject, useSequence } from '../state/project';
+import { frameAt } from '../services/tracker';
 import { useEditor, toast } from '../state/editor';
 import { viewerEngine } from './Viewer';
 import { baseName } from '../services/media';
@@ -131,7 +133,7 @@ export function ColorPanel() {
           </div>
         </div>
         <CurvesEditor node={n} edit={edit} gesture={g} />
-        <Secondary node={n} edit={edit} gesture={g} highlight={highlight} setHighlight={setHighlight} />
+        <Secondary clip={clip} node={n} edit={edit} gesture={g} highlight={highlight} setHighlight={setHighlight} />
       </div>
     </div>
   );
@@ -459,12 +461,15 @@ export function CurvesEditor({ node, edit, gesture }: { node: GradeNode; edit: (
   );
 }
 
-function Secondary({ node, edit, gesture, highlight, setHighlight }: { node: GradeNode; edit: (label: string, fn: (n: Draft<GradeNode>) => void, gesture?: string) => void; gesture: string; highlight: boolean; setHighlight: (v: boolean) => void }) {
+function Secondary({ clip, node, edit, gesture, highlight, setHighlight }: { clip: Clip; node: GradeNode; edit: (label: string, fn: (n: Draft<GradeNode>) => void, gesture?: string) => void; gesture: string; highlight: boolean; setHighlight: (v: boolean) => void }) {
+  const playhead = useEditor((s) => s.playhead);
+  const media = useProject((p) => (clip.mediaId ? p.media[clip.mediaId] : undefined));
+  const trackers = clip.video?.trackers ?? [];
   const [tab, setTab] = useState<'qualifier' | 'window' | 'lut'>('qualifier');
   const q = node.qualifier;
   const w = node.window;
   const qs = (k: keyof typeof q, v: number | boolean) => edit('Qualifier', (n) => void ((n.qualifier as Record<string, number | boolean>)[k] = v), `${gesture}-q-${k}`);
-  const ws = (k: keyof typeof w, v: number | boolean | string) => edit('Window', (n) => void ((n.window as Record<string, number | boolean | string>)[k] = v), `${gesture}-w-${k}`);
+  const ws = (k: keyof typeof w, v: number | boolean | string) => edit('Window', (n) => void ((n.window as unknown as Record<string, number | boolean | string>)[k] = v), `${gesture}-w-${k}`);
   return (
     <div className="secondary">
       <div className="curves-head">
@@ -502,6 +507,32 @@ function Secondary({ node, edit, gesture, highlight, setHighlight }: { node: Gra
           <Prim label="Height" v={w.h} min={0.01} max={2} step={0.005} def={0.5} set={(v) => ws('h', v)} />
           <Prim label="Rotation" v={w.rotation} min={-180} max={180} def={0} set={(v) => ws('rotation', v)} />
           <Prim label="Feather" v={w.feather} min={0} max={1} step={0.005} def={0.15} set={(v) => ws('feather', v)} />
+          {media?.kind === 'video' && (
+            <div className="form-inline win-follow">
+              <span className="win-follow-label">Follow</span>
+              <Select<string>
+                value={w.follow?.tracker ?? ''}
+                disabled={!trackers.length}
+                options={[{ value: '', label: trackers.length ? 'Nothing, stay put' : 'No trackers on this clip' }, ...trackers.map((t) => ({ value: t.id, label: t.name }))]}
+                onChange={(v) =>
+                  edit(v ? 'Window follows tracker' : 'Window stops following', (n) => {
+                    if (!v) {
+                      delete n.window.follow;
+                      return;
+                    }
+                    // The window is where it's drawn now, at the frame on screen.
+                    const on = playhead >= clip.start && playhead < clipEnd(clip);
+                    const tr = trackers.find((t) => t.id === v)!;
+                    const from = on ? frameAt(clip, media, playhead) : (trackedFrames(tr)[0] ?? 0);
+                    n.window.follow = { tracker: v, from, scale: n.window.follow?.scale ?? true, rotation: n.window.follow?.rotation ?? true };
+                  })
+                }
+              />
+              {w.follow && <Checkbox label="Scale" checked={w.follow.scale} onChange={(v) => edit('Window follows scale', (n) => void (n.window.follow && (n.window.follow.scale = v)))} />}
+              {w.follow && <Checkbox label="Rotation" checked={w.follow.rotation} onChange={(v) => edit('Window follows rotation', (n) => void (n.window.follow && (n.window.follow.rotation = v)))} />}
+            </div>
+          )}
+          {media?.kind === 'video' && !trackers.length && <div className="insp-hint">To make the window follow something, add a tracker in the Inspector’s Tracking section and track it.</div>}
         </div>
       )}
       {tab === 'lut' && (

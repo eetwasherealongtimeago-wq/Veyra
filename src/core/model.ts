@@ -3,6 +3,8 @@
  * diffed with Immer patches, journaled, synced and stored as text.
  */
 import type { Rational, Time } from './time';
+import type { Tracker } from './tracking';
+export type { Tracker };
 
 export const SCHEMA_VERSION = 1;
 
@@ -216,6 +218,8 @@ export interface GradeWindow {
   rotation: number;
   feather: number;
   invert: boolean;
+  /** Follows one of the clip's trackers: the window is where it was drawn at source frame `from`. */
+  follow?: { tracker: string; from: number; scale: boolean; rotation: boolean };
 }
 
 export interface GradeNode {
@@ -292,6 +296,8 @@ export interface VideoProps {
   grade: ColorGrade;
   /** Photo layers: a mask painted or made from a selection. */
   mask?: LayerMask;
+  /** Regions followed through the clip (video clips). */
+  trackers?: Tracker[];
 }
 
 export interface AudioProps {

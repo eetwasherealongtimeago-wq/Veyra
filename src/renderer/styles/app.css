@@ -71,6 +71,12 @@
 .xform-line { stroke: #fff; stroke-width: 1; pointer-events: none; }
 .xform-corner { fill: #fff; stroke: rgba(0, 0, 0, 0.7); stroke-width: 1; pointer-events: all; cursor: nwse-resize; }
 .xform-rotate { fill: #fff; stroke: rgba(0, 0, 0, 0.7); stroke-width: 1; pointer-events: all; cursor: grab; }
+.trk-overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: visible; }
+.trk-box { fill: rgba(242, 85, 142, 0.06); stroke: var(--rose); stroke-width: 1.5; pointer-events: all; cursor: move; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8)); }
+.trk-cross { stroke: var(--rose); stroke-width: 1; pointer-events: none; }
+.trk-path { fill: none; stroke: var(--rose); stroke-width: 1; stroke-opacity: 0.7; pointer-events: none; }
+.trk-corner { fill: var(--rose); stroke: rgba(0, 0, 0, 0.7); stroke-width: 1; pointer-events: all; cursor: nwse-resize; }
+.trk-label { fill: #fff; font-size: 11px; paint-order: stroke; stroke: rgba(0, 0, 0, 0.75); stroke-width: 3px; pointer-events: none; }
 .safe-action, .safe-title { position: absolute; border: 1px solid rgba(255, 255, 255, 0.35); }
 .safe-action { inset: 3.5% 3.5%; }
 .safe-title { inset: 10% 10%; border-style: dashed; border-color: rgba(255, 255, 255, 0.25); }
@@ -223,6 +229,13 @@
 .fx-head { display: flex; align-items: center; gap: 2px; height: 26px; padding: 0 2px; background: var(--panel-2); }
 .fx-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; margin-left: 2px; }
 .fx-body { padding: 4px 0; }
+.trk { margin: 2px 6px 6px; border: 1px solid var(--line-soft); border-radius: var(--radius); }
+.trk.active { border-color: var(--select); }
+.trk-head { display: flex; align-items: center; gap: 2px; height: 26px; padding: 0 2px; background: var(--panel-2); }
+.trk-name.field { width: 96px; height: 20px; padding: 0 4px; background: transparent; border-color: transparent; font-weight: 500; }
+.trk-name.field:hover, .trk-name.field:focus { background: var(--field); }
+.trk-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk-follow { padding: 4px 0; }
 .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 10px; margin: 0; padding: 8px 10px; font-size: var(--fs-s); }
 .kv > div { display: contents; }
 .kv dt { color: var(--text-3); }
@@ -628,3 +641,6 @@
 
 .sb-btn { border: 0; background: none; color: inherit; font: inherit; padding: 0 4px; border-radius: var(--radius); }
 .sb-btn:hover { color: var(--text); background: var(--hover); }
+
+.win-follow { margin-top: 4px; }
+.win-follow-label { color: var(--text-2); min-width: 64px; }

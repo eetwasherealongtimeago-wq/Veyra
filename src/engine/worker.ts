@@ -97,7 +97,7 @@ function frame() {
     const clip = seq.clips[maskPreview.clipId];
     const node = clip?.video?.grade.nodes.find((n) => n.id === maskPreview.nodeId);
     if (clip && node && clip.start <= tf && tf < clip.start + clip.duration) {
-      const m = renderer.gradeNode(tgt, node, true);
+      const m = renderer.gradeNode(tgt, renderer.nodeAt(clip, node, tf), true);
       renderer.releaseTarget(tgt);
       tgt = m;
     }

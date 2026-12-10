@@ -311,9 +311,12 @@ void main() {
   } else if (u_kind == 22) { // lens distortion: a.x amount
     vec2 p = uv - 0.5; float r2 = dot(p, p);
     uv = 0.5 + p * (1.0 + u_a.x * r2 * 2.0);
+  } else if (u_kind == 23) { // affine warp (stabilize): rows b.xyz, c.xyz on uv - 0.5
+    vec2 p = uv - 0.5;
+    uv = vec2(dot(u_b.xy, p) + u_b.z, dot(u_c.xy, p) + u_c.z) + 0.5;
   }
   vec4 src = texture(u_src, uv);
-  if (u_kind == 22 && (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0)) src = vec4(0.0);
+  if ((u_kind == 22 || u_kind == 23) && (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0)) src = vec4(0.0);
   vec4 p = unpremul(src);
   vec3 c = p.rgb;
   float a = p.a;

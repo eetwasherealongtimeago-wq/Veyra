@@ -1,5 +1,6 @@
 /** Main-thread client for the analysis workers (a small pool). */
-import type { AnalysisRequest, MbProbe } from './analysis.worker';
+import type { AnalysisRequest, MbProbe, MotionResult, TrackPose, TrackResult } from './analysis.worker';
+export type { TrackPose, TrackResult };
 type DistOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
 
 type Pending = { onPartial?: (m: any) => void; resolve: (v: any) => void; reject: (e: Error) => void };
@@ -9,6 +10,9 @@ class Pool {
   private pending = new Map<number, Pending>();
   private next = 1;
   private rr = 0;
+  get size() {
+    return this.workers.length;
+  }
   constructor(size: number) {
     for (let i = 0; i < size; i++) {
       const w = new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module', name: `analysis-${i}` });
@@ -31,12 +35,13 @@ class Pool {
     for (const p of this.pending.values()) p.reject(new Error('disposed'));
     this.pending.clear();
   }
-  run<T>(req: DistOmit<AnalysisRequest, "id">, onPartial?: (m: any) => void, worker?: number): Promise<T> {
+  run<T>(req: DistOmit<AnalysisRequest, "id">, onPartial?: (m: any) => void, worker?: number, signal?: AbortSignal): Promise<T> {
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve, reject, onPartial });
       const w = this.workers[(worker ?? this.rr++) % this.workers.length];
       w.postMessage({ ...req, id });
+      signal?.addEventListener('abort', () => w.postMessage({ type: 'cancel', target: id }), { once: true });
     });
   }
 }
@@ -86,4 +91,43 @@ export async function verifyDecode(path: string, times: number[]): Promise<{ pro
   } finally {
     pool.dispose();
   }
+}
+
+/**
+ * Camera motion between consecutive frames of a clip, for stabilization. `first` and `count` are
+ * source frames at `fps`. Long clips are split across the workers, each chunk sharing its first
+ * frame with the previous chunk's last. Rejects with "cancelled" when the signal aborts.
+ */
+export async function analyzeMotion(path: string, fps: number, first: number, count: number, onProgress: (p: number) => void, signal?: AbortSignal): Promise<MotionResult> {
+  const pool = P();
+  const parts = Math.max(1, Math.min(pool.size, Math.floor(count / 90)));
+  const per = Math.ceil((count - 1) / parts);
+  const done = new Array(parts).fill(0);
+  const chunks = await Promise.all(
+    Array.from({ length: parts }, (_, i) => {
+      const a = i * per;
+      const n = Math.min(count - 1 - a, per) + 1;
+      return pool.run<MotionResult>(
+        { type: 'motion', path, fps, first: first + a, count: n },
+        (m) => {
+          done[i] = m.progress * n;
+          onProgress(done.reduce((s, v) => s + v, 0) / (count + parts - 1));
+        },
+        i,
+        signal,
+      ).then((r) => ({ r, n }));
+    }),
+  );
+  const steps = chunks.flatMap((c) => c.r.steps);
+  const measured = chunks.reduce((s, c) => s + c.r.measured * c.r.steps.length, 0) / Math.max(1, steps.length);
+  return { steps, aspect: chunks[0].r.aspect, measured };
+}
+
+/**
+ * Follow a box through a clip's source frames, from `from` to `to` (backward when `to` is
+ * smaller). Samples ([frame, x, y, scale, angle]) arrive in batches as they're found; stopping
+ * keeps what was tracked.
+ */
+export function trackRegion(path: string, fps: number, from: number, to: number, start: TrackPose, onSamples: (samples: number[][], progress: number) => void, signal?: AbortSignal): Promise<TrackResult> {
+  return P().run({ type: 'track', path, fps, from, to, start }, (m) => onSamples(m.samples ?? [], m.progress), undefined, signal);
 }

@@ -5,7 +5,8 @@
 import { uid } from './ids';
 import type { Effect, Param } from './model';
 
-export type ParamKind = 'number' | 'angle' | 'percent' | 'color' | 'bool' | 'enum' | 'point';
+/** `data` holds analysis results: never shown as a control, never animated. */
+export type ParamKind = 'number' | 'angle' | 'percent' | 'color' | 'bool' | 'enum' | 'point' | 'data';
 
 export interface ParamSpec {
   key: string;
@@ -90,6 +91,23 @@ export const EFFECTS: EffectSpec[] = [
   // ── Distort
   { type: 'mirror', name: 'Mirror', category: 'Distort', target: 'video', description: 'Mirror halves of the frame.', params: [bool('horizontal', 'Horizontal', true), bool('vertical', 'Vertical', false)] },
   { type: 'lensDistortion', name: 'Lens distortion', category: 'Distort', target: 'video', description: 'Barrel / pincushion distortion.', params: [n('amount', 'Curvature', 0.2, -1, 1, { step: 0.01 })] },
+  // ── Transform
+  {
+    type: 'stabilize',
+    name: 'Stabilize',
+    category: 'Transform',
+    target: 'video',
+    description: 'Takes out camera shake. Analyze the clip once; smoothing and zoom then change in real time.',
+    params: [
+      { key: 'method', label: 'Camera', kind: 'enum', default: 'smooth', options: [{ value: 'smooth', label: 'Smooth the move' }, { value: 'lock', label: 'Hold still (tripod)' }], animatable: false },
+      n('smoothness', 'Smoothing', 50, 0, 100, { unit: '%', animatable: false }),
+      bool('rotation', 'Steady rotation', true),
+      bool('zoom', 'Steady zoom', true),
+      bool('crop', 'Hide edges', true),
+      n('extraZoom', 'Extra zoom', 0, 0, 50, { unit: '%', animatable: false }),
+      { key: 'motion', label: 'Analysis', kind: 'data', default: [], animatable: false },
+    ],
+  },
   // ── Audio
   { type: 'eq', name: 'Parametric EQ', category: 'Audio', target: 'audio', description: 'Low shelf, three peaking bands and a high shelf.', params: [n('lowGain', 'Low shelf', 0, -24, 24, { unit: 'dB', step: 0.1 }), n('lowFreq', 'Low freq', 120, 20, 1000, { unit: 'Hz' }), n('mid1Gain', 'Low mid', 0, -24, 24, { unit: 'dB', step: 0.1 }), n('mid1Freq', 'Low mid freq', 400, 60, 4000, { unit: 'Hz' }), n('mid2Gain', 'High mid', 0, -24, 24, { unit: 'dB', step: 0.1 }), n('mid2Freq', 'High mid freq', 2500, 500, 12000, { unit: 'Hz' }), n('highGain', 'High shelf', 0, -24, 24, { unit: 'dB', step: 0.1 }), n('highFreq', 'High freq', 8000, 2000, 20000, { unit: 'Hz' }), n('hpf', 'High-pass', 20, 20, 500, { unit: 'Hz' })] },
   { type: 'compressor', name: 'Compressor', category: 'Audio', target: 'audio', description: 'Dynamic range compressor.', params: [n('threshold', 'Threshold', -18, -60, 0, { unit: 'dB' }), n('ratio', 'Ratio', 3, 1, 20, { step: 0.1 }), n('attack', 'Attack', 10, 0, 1000, { unit: 'ms' }), n('release', 'Release', 150, 10, 2000, { unit: 'ms' }), n('knee', 'Knee', 6, 0, 40, { unit: 'dB' }), n('makeup', 'Makeup', 0, -12, 24, { unit: 'dB', step: 0.1 })] },
