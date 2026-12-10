@@ -332,6 +332,18 @@ export interface VeyraAPI {
     rollback(): Promise<void>;
     onState(cb: (s: UpdateState) => void): () => void;
   };
+  photo: {
+    /** Write a .veyraphoto file atomically (see main/photofile.ts). */
+    save(opts: { path: string; json: string; rasters: string[]; composite: Uint8Array; thumbnail: Uint8Array; kind?: VersionEntry['kind']; label?: string; expect?: string | null }): Promise<SaveResult>;
+    /** Read a photo's document and put its rasters where the raster store finds them. */
+    open(path: string): Promise<{ json: string; sha256: string; rasterDir: string }>;
+    /** Just the document JSON (for checking another device's save). */
+    document(path: string): Promise<string>;
+    info(path: string): Promise<{ width: number; height: number }>;
+    rasterDir(projectId: string): Promise<string>;
+    /** A photo file used as media was saved (by any window). */
+    onChanged(cb: (path: string) => void): () => void;
+  };
   ai: {
     status(): Promise<AiStatus>;
     /** Download and verify a model, or the engine ('runtime'). Resolves when finished or failed (see the returned error). */

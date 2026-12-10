@@ -124,8 +124,10 @@ export function repairProject(p: Project): string[] {
 function repairSequence(p: Project, s: Sequence): string[] {
   const notes: string[] = [];
   s.settings = defaultSequenceSettings(s.settings);
-  if (!Array.isArray(s.videoTracks) || !s.videoTracks.length) s.videoTracks = [createTrack('video', 0)];
-  if (!Array.isArray(s.audioTracks) || !s.audioTracks.length) s.audioTracks = [createTrack('audio', 0)];
+  // A photo canvas may have no layers yet, and never has audio tracks.
+  const photo = p.mode === 'photo';
+  if (!Array.isArray(s.videoTracks) || (!s.videoTracks.length && !photo)) s.videoTracks = [createTrack('video', 0)];
+  if (!Array.isArray(s.audioTracks) || (!s.audioTracks.length && !photo)) s.audioTracks = photo ? [] : [createTrack('audio', 0)];
   for (const t of allTracks(s)) {
     t.effects ??= [];
     t.volume ??= 0;
@@ -160,6 +162,16 @@ function repairSequence(p: Project, s: Sequence): string[] {
       c.audio.effects ??= [];
     }
     if (c.type === 'media' && c.mediaId && !p.media[c.mediaId]) notes.push(`Clip "${c.name}" refers to media that is no longer in the project.`);
+    if (c.type === 'raster' && !(c.raster && c.raster.id && c.raster.rev && c.raster.width > 0 && c.raster.height > 0)) {
+      delete s.clips[c.id];
+      notes.push(`Removed a pixel layer "${c.name}" whose pixels are missing.`);
+      continue;
+    }
+    const mask = c.video?.mask;
+    if (mask && !(mask.raster && mask.raster.id && mask.raster.rev)) {
+      delete c.video!.mask;
+      notes.push(`Removed a damaged mask from "${c.name}".`);
+    }
   }
   // Resolve overlaps: later clip is trimmed (never silently deleted unless fully covered).
   for (const t of allTracks(s)) {

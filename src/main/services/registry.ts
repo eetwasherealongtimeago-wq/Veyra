@@ -10,4 +10,6 @@ export async function registerServices(): Promise<void> {
   registerUpdaterIpc();
   const { registerAiIpc } = await import("./ai");
   registerAiIpc();
+  const { registerPhotoIpc } = await import("./photo");
+  registerPhotoIpc();
 }

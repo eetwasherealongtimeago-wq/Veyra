@@ -98,6 +98,14 @@ const api: VeyraAPI = {
     get: () => inv('settings:get'),
     set: (p) => inv('settings:set', p),
   },
+  photo: {
+    save: (o) => inv('photo:save', o),
+    open: (p) => inv('photo:open', p),
+    document: (p) => inv('photo:document', p),
+    info: (p) => inv('photo:info', p),
+    rasterDir: (id) => inv('photo:rasterDir', id),
+    onChanged: (cb) => on('media:changed', cb),
+  },
   ai: {
     status: () => inv('ai:status'),
     download: (id) => inv('ai:download', id),

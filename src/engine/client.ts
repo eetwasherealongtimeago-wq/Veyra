@@ -116,7 +116,19 @@ export class EngineClient {
       this.send({ type: 'grab', id, t, width, sequenceId });
     });
   }
+  /** Photo rasters: the whole raster (null to just allocate), a changed rectangle, or removal. */
+  setRaster(id: string, width: number, height: number, bitmap: ImageBitmap | null) {
+    this.send({ type: 'raster', id, width, height, bitmap }, bitmap ? [bitmap] : []);
+  }
+  patchRaster(id: string, x: number, y: number, bitmap: ImageBitmap) {
+    this.send({ type: 'rasterPatch', id, x, y, bitmap }, [bitmap]);
+  }
+  dropRaster(id: string) {
+    this.send({ type: 'rasterDrop', id });
+  }
   dispose() {
     this.worker.terminate();
+    this.onDispose?.();
   }
+  onDispose: (() => void) | null = null;
 }

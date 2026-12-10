@@ -5,8 +5,8 @@
  * mode, effects, color grade, text, fill) is a layer property, so all of it stays editable.
  */
 import { FLICKS, type Time } from './time';
-import type { Clip, MediaItem, Project, Sequence, Track } from './model';
-import { createAdjustmentClip, createColorClip, createMediaClip, createProject, createTextClip, createTrack } from './factory';
+import type { Clip, MediaItem, Project, RasterRef, Sequence, Track } from './model';
+import { createAdjustmentClip, createColorClip, createMediaClip, createProject, createRasterClip, createTextClip, createTrack } from './factory';
 import { uid } from './ids';
 import { current, isDraft } from 'immer';
 
@@ -73,7 +73,12 @@ export function layerOfClip(seq: Sequence, clipId: string): Layer | null {
   return track ? { track, clip: c } : null;
 }
 
-export type NewLayer = { kind: 'image'; media: MediaItem; canvasW: number; canvasH: number } | { kind: 'text'; text?: string } | { kind: 'fill'; color: string } | { kind: 'adjustment' };
+export type NewLayer =
+  | { kind: 'image'; media: MediaItem; canvasW: number; canvasH: number }
+  | { kind: 'text'; text?: string }
+  | { kind: 'fill'; color: string }
+  | { kind: 'adjustment' }
+  | { kind: 'pixels'; raster: RasterRef; name?: string };
 
 /**
  * Add a layer above `aboveTrackId` (or on top). Returns the new clip's id.
@@ -95,6 +100,9 @@ export function addLayer(seq: Sequence, spec: NewLayer, aboveTrackId?: string | 
     clip = createColorClip(track.id, 0, LAYER_DURATION, spec.color);
     clip.name = 'Color fill';
     track.name = 'Color fill';
+  } else if (spec.kind === 'pixels') {
+    track.name = spec.name ?? 'Pixel layer';
+    clip = createRasterClip(track.id, 0, LAYER_DURATION, spec.raster, track.name);
   } else {
     clip = createAdjustmentClip(track.id, 0, LAYER_DURATION);
     track.name = 'Adjustment';
@@ -147,4 +155,19 @@ export function renameLayer(seq: Sequence, trackId: string, name: string): void 
   if (!t || !name.trim()) return;
   t.name = name.trim();
   for (const c of Object.values(seq.clips)) if (c.trackId === trackId) c.name = t.name;
+}
+
+/** Every raster a document uses: the pixels of pixel layers and the masks of any layer. */
+export function rasterRefs(seq: Sequence): { ref: RasterRef; clipId: string; role: 'pixels' | 'mask' }[] {
+  const out: { ref: RasterRef; clipId: string; role: 'pixels' | 'mask' }[] = [];
+  for (const c of Object.values(seq.clips)) {
+    if (c.type === 'raster' && c.raster) out.push({ ref: c.raster, clipId: c.id, role: 'pixels' });
+    if (c.video?.mask) out.push({ ref: c.video.mask.raster, clipId: c.id, role: 'mask' });
+  }
+  return out;
+}
+
+/** Rasters of every sequence in a project (a photo has one, but stay general). */
+export function projectRasters(p: Project): RasterRef[] {
+  return Object.values(p.sequences).flatMap((s) => rasterRefs(s).map((r) => r.ref));
 }

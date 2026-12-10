@@ -56,7 +56,7 @@ if (!smoke && !selfTest && !process.env.VEYRA_ALLOW_MULTI && !app.requestSingleI
 
 const pendingOpen: string[] = [];
 function openFileFromOS(path: string) {
-  if (!/\.(veyra|veyrapack)$/i.test(path)) return;
+  if (!/\.(veyra|veyrapack|veyraphoto)$/i.test(path)) return;
   if (mainWindow && !mainWindow.webContents.isLoading()) mainWindow.webContents.send('app:openFile', path);
   else pendingOpen.push(path);
 }
@@ -64,7 +64,7 @@ app.on('open-file', (e, path) => {
   e.preventDefault();
   openFileFromOS(path);
 });
-for (const arg of process.argv.slice(1)) if (/\.(veyra|veyrapack)$/i.test(arg)) pendingOpen.push(arg);
+for (const arg of process.argv.slice(1)) if (/\.(veyra|veyrapack|veyraphoto)$/i.test(arg)) pendingOpen.push(arg);
 app.on('second-instance', (_e, argv) => {
   for (const arg of argv.slice(1)) openFileFromOS(arg);
   if (mainWindow) {

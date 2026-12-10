@@ -87,6 +87,10 @@ uniform vec4 u_crop;     // left, top, right, bottom as fractions of the source
 uniform float u_opacity;
 uniform int u_mode;
 uniform float u_feather; // edge feather in source pixels
+uniform sampler2D u_mask; // layer mask in output (canvas) space: red = coverage
+uniform int u_hasMask;
+uniform int u_maskInvert;
+uniform float u_maskDensity;
 
 float dodge(float b, float s) { return b <= 0.0 ? 0.0 : s >= 1.0 ? 1.0 : min(1.0, b / (1.0 - s)); }
 float burn(float b, float s) { return b >= 1.0 ? 1.0 : s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b) / s); }
@@ -141,7 +145,13 @@ void main() {
   vec2 aa = max(fwidth(suv), px * 0.5) + px * u_feather;
   vec2 inside = smoothstep(lo - aa * 0.5, lo + aa * 0.5, suv) * (1.0 - smoothstep(hi - aa * 0.5, hi + aa * 0.5, suv));
   float cover = inside.x * inside.y;
-  vec4 src = texture(u_src, clamp(suv, vec2(0.0), vec2(1.0))) * cover * u_opacity;
+  float m = 1.0;
+  if (u_hasMask == 1) {
+    float v = texture(u_mask, v_uv).r;
+    if (u_maskInvert == 1) v = 1.0 - v;
+    m = 1.0 - u_maskDensity * (1.0 - v);
+  }
+  vec4 src = texture(u_src, clamp(suv, vec2(0.0), vec2(1.0))) * cover * u_opacity * m;
   if (u_mode == 0) { o = src + dst * (1.0 - src.a); return; }
   vec4 s = unpremul(src); vec4 b = unpremul(dst);
   vec3 B = u_mode >= 14 ? blendNonSep(b.rgb, s.rgb, u_mode) : blendSep(b.rgb, s.rgb, u_mode);
@@ -654,4 +664,24 @@ void main() {
   vec3 c = texture(u_src, v_uv).rgb;
   vec3 m = 1.0 - exp(-c * u_gain);
   o = vec4(m, 1.0);
+}`;
+
+/** Mix two images by an amount times a mask (adjustment layers with a mask). */
+export const FS_MASKMIX = `#version 300 es
+${COMMON}
+uniform sampler2D u_from;
+uniform sampler2D u_to;
+uniform sampler2D u_mask;
+uniform int u_hasMask;
+uniform int u_maskInvert;
+uniform float u_maskDensity;
+uniform float u_p;
+void main() {
+  float m = 1.0;
+  if (u_hasMask == 1) {
+    float v = texture(u_mask, v_uv).r;
+    if (u_maskInvert == 1) v = 1.0 - v;
+    m = 1.0 - u_maskDensity * (1.0 - v);
+  }
+  o = mix(texture(u_from, v_uv), texture(u_to, v_uv), u_p * m);
 }`;

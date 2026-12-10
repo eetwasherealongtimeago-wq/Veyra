@@ -13,10 +13,15 @@ import { editor, toast, useEditor } from '../state/editor';
 import { settings, setSettings, flushSettings } from '../state/settings';
 import { baseName, dirName } from './media';
 import { checkMedia } from './relink';
+import * as rasters from '../photo/raster';
+import { isPhotoPath, PHOTO_EXT, PHOTO_FILTERS } from '../photo/ext';
 
 export const PROJECT_EXT = 'veyra';
 const FILTERS = [{ name: 'Veyra project', extensions: [PROJECT_EXT] }];
-const OPEN_FILTERS = [{ name: 'Veyra project or package', extensions: [PROJECT_EXT, 'veyrapack'] }];
+const OPEN_FILTERS = [{ name: 'Veyra project, photo or package', extensions: [PROJECT_EXT, PHOTO_EXT, 'veyrapack'] }];
+
+/** A document's JSON as saved on disk: the file itself, or a photo file's document entry. */
+const readDocument = (path: string) => (isPhotoPath(path) ? window.veyra.photo.document(path) : window.veyra.project.load(path));
 
 let journalOpen = false;
 let journalQueue: string[] = [];
@@ -87,6 +92,8 @@ export function initSession() {
   store.subscribe(() => {
     updateTitle();
     scheduleAutosave();
+    // Undo and redo move photo rasters to the revision the document now names.
+    if (store.state.mode === 'photo') void rasters.sync(store.state);
     // Anything that changes the project from the start screen (importing media, a shortcut)
     // shows the editor, so the change is never made out of sight.
     if (editor().home && store.state !== homeProject) useEditor.setState({ home: false });
@@ -149,6 +156,10 @@ function adopt(project: Project, path: string | null, opts: { dirty?: boolean; h
   diskHash = opts.hash ?? null;
   conflictNotified = false;
   store.replace(project, 'Open');
+  void rasters.bindDocument(project.mode === 'photo' ? store.state : null).then(() => {
+    const lost = rasters.takeMissing();
+    if (lost.length) toast(`${lost.length === 1 ? 'A layer' : `${lost.length} layers`} couldn’t be restored exactly as last edited, so ${lost.length === 1 ? 'it shows' : 'they show'} the latest pixels that were saved.`, 'warn');
+  });
   useEditor.setState({ home: false, projectPath: path, selection: [], mediaSelection: [], selectedTransition: null, playhead: 0, saveState: opts.dirty ? 'unsaved' : 'saved', lastSavedAt: null, inspectorMediaId: null });
   if (!opts.dirty) store.markSaved();
   else
@@ -234,8 +245,16 @@ export async function openProject(path?: string) {
   if (path === editor().projectPath) return;
   if (!(await confirmDiscard('opening another project'))) return;
   let text: string;
+  let hash: string;
   try {
-    text = await window.veyra.project.load(path);
+    if (isPhotoPath(path)) {
+      const r = await window.veyra.photo.open(path);
+      text = r.json;
+      hash = r.sha256;
+    } else {
+      text = await window.veyra.project.load(path);
+      hash = await sha256Hex(text);
+    }
   } catch (e) {
     toast(`Couldn't open ${baseName(path)}: ${(e as Error).message}`, 'error');
     void window.veyra.project.removeRecent(path);
@@ -244,7 +263,7 @@ export async function openProject(path?: string) {
   try {
     const { project, repairs: warnings } = parseProject(text);
     await closeJournal();
-    adopt(project, path, { hash: await sha256Hex(text) });
+    adopt(project, path, { hash });
     if (warnings.length) toast(`Opened with repairs: ${warnings[0]}${warnings.length > 1 ? ` (+${warnings.length - 1} more)` : ''}`, 'warn');
   } catch (e) {
     const msg = e instanceof ProjectFormatError ? e.message : `The file couldn't be read (${(e as Error).message})`;
@@ -258,18 +277,33 @@ export async function openProject(path?: string) {
 
 export async function save(opts: { auto?: boolean; as?: boolean; force?: boolean } = {}): Promise<boolean> {
   if (saving) await saving;
+  const photo = store.state.mode === 'photo';
+  const ext = photo ? PHOTO_EXT : PROJECT_EXT;
   let path = editor().projectPath;
+  // Photos made before .veyraphoto were saved as .veyra projects: the first save writes a
+  // .veyraphoto beside the old file, which stays as it was.
+  let migrated = false;
+  if (photo && path && !isPhotoPath(path) && !opts.as) {
+    if (opts.auto) return false;
+    const next = `${path.replace(/\.veyra$/i, '')}.${PHOTO_EXT}`;
+    if (await window.veyra.fs.stat(next)) opts = { ...opts, as: true };
+    else {
+      path = next;
+      migrated = true;
+    }
+  }
   if (!path || opts.as) {
     if (opts.auto) return false;
-    const file = `${store.state.name.replace(/[\\/:*?"<>|]/g, '_')}.${PROJECT_EXT}`;
+    const file = `${store.state.name.replace(/[\\/:*?"<>|]/g, '_')}.${ext}`;
     const sync = settings().syncFolder;
-    const def = path ?? (sync ? `${sync}/${file}` : file);
-    const picked = await window.veyra.dialog.saveFile({ title: opts.as ? 'Save project as' : 'Save project', defaultPath: def, filters: FILTERS });
+    const def = path ? `${path.replace(/\.(veyra|veyraphoto)$/i, '')}.${ext}` : sync ? `${sync}/${file}` : file;
+    const what = photo ? 'photo' : 'project';
+    const picked = await window.veyra.dialog.saveFile({ title: opts.as ? `Save ${what} as` : `Save ${what}`, defaultPath: def, filters: photo ? PHOTO_FILTERS : FILTERS });
     if (!picked) return false;
-    path = picked.endsWith(`.${PROJECT_EXT}`) ? picked : `${picked}.${PROJECT_EXT}`;
-    const name = baseName(path).replace(/\.veyra$/, '');
-    if (opts.as || store.state.name === 'Untitled Project')
-      store.apply('Rename project', (p) => {
+    path = `${picked.replace(/\.(veyra|veyraphoto)$/i, '')}.${ext}`;
+    const name = baseName(path).replace(/\.(veyra|veyraphoto)$/i, '');
+    if (opts.as || /^Untitled (project|photo)$/i.test(store.state.name))
+      store.apply(photo ? 'Rename photo' : 'Rename project', (p) => {
         p.name = name;
       });
   }
@@ -282,7 +316,10 @@ export async function save(opts: { auto?: boolean; as?: boolean; force?: boolean
       const proj = withRelativePaths(snapshot, dirName(target));
       const json = serializeProject(proj, 'Veyra', thisDevice());
       const sameFile = target === editor().projectPath && !opts.force;
-      const res = await window.veyra.project.save({ path: target, json, kind: opts.auto ? 'autosave' : 'save', ...(sameFile ? { expect: diskHash } : {}) });
+      const kind = opts.auto ? 'autosave' : 'save';
+      const res = photo
+        ? await (await import('../photo/document')).writePhoto(target, snapshot, json, { kind, ...(sameFile ? { expect: diskHash } : {}) })
+        : await window.veyra.project.save({ path: target, json, kind, ...(sameFile ? { expect: diskHash } : {}) });
       if (res.conflict) {
         useEditor.setState({ saveState: 'unsaved' });
         void resolveConflict(target, res.conflict, !!opts.auto);
@@ -299,6 +336,7 @@ export async function save(opts: { auto?: boolean; as?: boolean; force?: boolean
       }
       await beginJournal();
       updateTitle();
+      if (migrated) toast(`Saved as ${baseName(target)}. Photos now have their own file type; the old project file is unchanged.`, 'ok');
       return true;
     } catch (e) {
       useEditor.setState({ saveState: 'error' });
@@ -334,7 +372,7 @@ async function resolveConflict(path: string, c: { device: string | null; savedAt
     cancelId: 3,
   });
   if (choice === 0) {
-    const theirs = await window.veyra.project.load(path).catch(() => null);
+    const theirs = await readDocument(path).catch(() => null);
     if (theirs) await window.veyra.project.snapshot({ projectId: store.state.id, json: theirs, kind: 'import', label: `Saved on ${who}` }).catch(() => {});
     await save({ force: true });
   } else if (choice === 1) {
@@ -374,7 +412,7 @@ export async function recover(c: RecoveryCandidate): Promise<boolean> {
       }
     }
     // Keep the journal until the recovered project is saved again.
-    const onDisk = c.projectPath ? await window.veyra.project.load(c.projectPath).catch(() => null) : null;
+    const onDisk = c.projectPath ? await readDocument(c.projectPath).catch(() => null) : null;
     adopt(project, c.projectPath, { dirty: true, hash: onDisk === null ? null : await sha256Hex(onDisk) });
     toast(`Recovered “${project.name}” with ${applied} change${applied === 1 ? '' : 's'} since the last save. Save to keep them.`, 'ok');
     return true;

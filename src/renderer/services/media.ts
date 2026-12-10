@@ -16,8 +16,9 @@ import { transcode } from './jobs';
 
 export const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mxf', 'mts', 'm2ts', 'ts', 'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv', 'dv', 'y4m'];
 export const AUDIO_EXT = ['wav', 'aif', 'aiff', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'opus', 'wma', 'caf', 'ac3'];
-export const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff', 'exr', 'dpx', 'tga', 'psd', 'heic', 'svg'];
-const BROWSER_IMAGES = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg']);
+export const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff', 'exr', 'dpx', 'tga', 'psd', 'heic', 'svg', 'veyraphoto'];
+/** Formats Chromium decodes itself; a .veyraphoto file is served as its flattened PNG. */
+const BROWSER_IMAGES = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'veyraphoto']);
 export const MEDIA_FILTERS = [
   { name: 'Media', extensions: [...VIDEO_EXT, ...AUDIO_EXT, ...IMAGE_EXT] },
   { name: 'Video', extensions: VIDEO_EXT },
@@ -100,7 +101,7 @@ export async function inspect(path: string): Promise<ProbeInfo> {
       duration: 0,
       container: e,
       decodable: browser,
-      video: { width: w, height: h, frameRate: rateFromFloat(25), codec: vs?.codec ?? e, pixelAspect: 1, rotation: 0, hasAlpha: ['png', 'webp', 'gif', 'tif', 'tiff', 'tga', 'psd', 'exr', 'avif', 'svg'].includes(e), bitDepth: vs?.bitDepth ?? 8 },
+      video: { width: w, height: h, frameRate: rateFromFloat(25), codec: vs?.codec ?? e, pixelAspect: 1, rotation: 0, hasAlpha: ['png', 'webp', 'gif', 'tif', 'tiff', 'tga', 'psd', 'exr', 'avif', 'svg', 'veyraphoto'].includes(e), bitDepth: vs?.bitDepth ?? 8 },
       reason: browser ? undefined : `${e.toUpperCase()} images are converted for playback`,
     };
   }

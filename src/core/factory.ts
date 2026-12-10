@@ -10,6 +10,7 @@ import {
   type MediaItem,
   type Param,
   type Project,
+  type RasterRef,
   type Sequence,
   type SequenceSettings,
   type TextStyle,
@@ -238,6 +239,15 @@ export function createTextClip(trackId: string, start: Time, duration: Time, tex
 export function createAdjustmentClip(trackId: string, start: Time, duration: Time): Clip {
   const c = baseClip(trackId, start, duration, 'adjustment', 'Adjustment Layer');
   c.video = defaultVideoProps();
+  return c;
+}
+
+/** A photo layer of pixels (see RasterRef); it starts as a canvas-sized raster placed 1:1. */
+export function createRasterClip(trackId: string, start: Time, duration: Time, raster: RasterRef, name = 'Pixel layer'): Clip {
+  const c = baseClip(trackId, start, duration, 'raster', name);
+  c.raster = raster;
+  c.video = defaultVideoProps();
+  c.video.fit = 'none';
   return c;
 }
 

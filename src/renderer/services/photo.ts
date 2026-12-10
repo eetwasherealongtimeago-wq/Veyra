@@ -3,6 +3,7 @@ import { addLayer, canvas, duplicateLayer, layerOfClip, layers, moveLayer, moveL
 import { actSeq, store } from '../state/project';
 import { editor, toast, useEditor } from '../state/editor';
 import { baseName, IMAGE_EXT, importMedia } from './media';
+import * as rasters from '../photo/raster';
 
 export const IMAGE_FILTERS = [{ name: 'Images', extensions: IMAGE_EXT }];
 
@@ -22,6 +23,47 @@ function add(label: string, spec: NewLayer) {
     id = addLayer(s, spec, selectedLayer()?.track.id);
   });
   select(id);
+}
+
+/** A name not used by another layer: "Layer 1", "Layer 2"… */
+function nextName(base: string): string {
+  const seq = canvas(store.state);
+  const used = new Set(seq ? layers(seq).map((l) => l.track.name) : []);
+  for (let i = 1; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`;
+}
+
+/** An empty, transparent layer to paint on, the size of the canvas. */
+export function addPixelLayer() {
+  const seq = canvas(store.state);
+  if (!seq) return;
+  const raster = rasters.createRaster(seq.settings.width, seq.settings.height);
+  add('New layer', { kind: 'pixels', raster, name: nextName('Layer') });
+}
+
+/** Give the selected layer a white mask (shows everything) to paint black into. */
+export function addLayerMask(init?: (ctx: OffscreenCanvasRenderingContext2D) => void) {
+  const l = selectedLayer();
+  const seq = canvas(store.state);
+  if (!l?.clip || !seq || l.clip.video?.mask) return;
+  const raster = rasters.createRaster(seq.settings.width, seq.settings.height, (ctx) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, seq.settings.width, seq.settings.height);
+    init?.(ctx);
+  });
+  const id = l.clip.id;
+  actSeq('Add layer mask', (s) => {
+    const c = s.clips[id];
+    if (c.video) c.video.mask = { raster, enabled: true, invert: false, density: 1, feather: 0 };
+  });
+}
+
+export function deleteLayerMask() {
+  const l = selectedLayer();
+  if (!l?.clip?.video?.mask) return;
+  const id = l.clip.id;
+  actSeq('Delete layer mask', (s) => {
+    delete s.clips[id].video!.mask;
+  });
 }
 
 export const addTextLayer = () => add('Add text layer', { kind: 'text', text: 'Text' });
@@ -65,8 +107,14 @@ export function duplicateSelectedLayer() {
   const l = selectedLayer();
   if (!l) return;
   let id: string | null = null;
+  // The copy gets its own pixels and mask, so painting on one doesn't change the other.
+  const pixels = l.clip?.raster ? rasters.cloneRaster(l.clip.raster) : null;
+  const mask = l.clip?.video?.mask ? rasters.cloneRaster(l.clip.video.mask.raster) : null;
   actSeq('Duplicate layer', (s) => {
     id = duplicateLayer(s, l.track.id);
+    const c = id ? s.clips[id] : null;
+    if (c && pixels) c.raster = pixels;
+    if (c?.video?.mask && mask) c.video.mask.raster = mask;
   });
   select(id);
 }

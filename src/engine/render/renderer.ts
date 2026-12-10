@@ -71,6 +71,8 @@ export class Renderer {
   private maskFiles = new Map<string, MaskHeader | 'loading' | 'error'>();
   private maskTex = new Map<string, { tex: WebGLTexture; w: number; h: number } | 'loading'>();
   private maskShown = new Map<string, { tex: WebGLTexture; w: number; h: number }>();
+  /** Photo rasters (pixel layers and masks), pushed from the main thread's raster store. */
+  private rasters = new Map<string, { tex: WebGLTexture; w: number; h: number }>();
   private scopeTarget: Target | null = null;
   private yuvTarget: Target | null = null;
   private scopeVao: WebGLVertexArrayObject;
@@ -95,6 +97,7 @@ export class Renderer {
     mk('copy', S.FS_COPY);
     mk('straight', S.FS_STRAIGHT);
     mk('matte', S.FS_MATTE);
+    mk('maskmix', S.FS_MASKMIX);
     mk('import', S.FS_IMPORT);
     mk('solid', S.FS_SOLID);
     mk('layer', S.FS_LAYER);
@@ -207,6 +210,64 @@ export class Renderer {
     }
     this.stills.clear();
     this.onInvalidate();
+  }
+
+  // ─── photo rasters ───────────────────────────────────────────────────────
+
+  /** Create or resize a raster's texture and, with `src`, fill it. */
+  setRaster(id: string, w: number, h: number, src: ImageBitmap | null) {
+    const gl = this.gl;
+    let r = this.rasters.get(id);
+    if (!r || r.w !== w || r.h !== h) {
+      if (r) gl.deleteTexture(r.tex);
+      r = { tex: makeTexture(gl), w, h };
+      gl.bindTexture(gl.TEXTURE_2D, r.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      this.rasters.set(id, r);
+    }
+    if (src) {
+      gl.bindTexture(gl.TEXTURE_2D, r.tex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    }
+    this.onInvalidate();
+  }
+
+  /** Replace a rectangle of a raster (a brush stroke, an undo). */
+  patchRaster(id: string, x: number, y: number, src: ImageBitmap) {
+    const r = this.rasters.get(id);
+    if (!r) return;
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, r.tex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    this.onInvalidate();
+  }
+
+  dropRaster(id: string) {
+    const r = this.rasters.get(id);
+    if (r) this.gl.deleteTexture(r.tex);
+    this.rasters.delete(id);
+    this.onInvalidate();
+  }
+
+  hasRaster(id: string) {
+    return this.rasters.has(id);
+  }
+
+  /**
+   * A clip's layer mask as a texture in output space (W × H), feathered if asked. `owned` is a
+   * target the caller releases after use.
+   */
+  private layerMask(clip: Clip, W: number, H: number, scale: number): { tex: WebGLTexture; owned: Target | null; invert: boolean; density: number } | null {
+    const mk = clip.video?.mask;
+    if (!mk || !mk.enabled) return null;
+    const r = this.rasters.get(mk.raster.id);
+    if (!r) return null;
+    const feather = mk.feather * scale;
+    if (feather < 0.5) return { tex: r.tex, owned: null, invert: mk.invert, density: mk.density };
+    const t = this.importTex({ tex: r.tex, w: r.w, h: r.h, premultiplied: true }, W, H);
+    const b = this.blur(t, feather);
+    if (b !== t) this.pool.release(t);
+    return { tex: b.tex, owned: b, invert: mk.invert, density: mk.density };
   }
 
   /** Drop readers not used recently (frees decoders and GPU memory). */
@@ -527,6 +588,12 @@ export class Renderer {
       extraOpacity = r.opacity;
       dy = r.dy;
       extraScale = r.scale;
+    } else if (clip.type === 'raster' && clip.raster) {
+      const r = this.rasters.get(clip.raster.id);
+      if (!r) return null;
+      w = Math.max(2, Math.round(r.w * scale));
+      h = Math.max(2, Math.round(r.h * scale));
+      tgt = this.importTex({ tex: r.tex, w: r.w, h: r.h, premultiplied: true }, w, h);
     } else if (clip.type === 'nested' && clip.sequenceId) {
       const nested = project.sequences[clip.sequenceId];
       if (!nested || nested.id === seq.id) return null;
@@ -889,6 +956,8 @@ export class Renderer {
     const ch = src.tgt.height;
     const cropPad = padX || padY ? [(padX + crop[0] * src.w) / cw, (padY + crop[1] * src.h) / ch, (padX + crop[2] * src.w) / cw, (padY + crop[3] * src.h) / ch] : crop;
     const anyCrop = crop.some((x) => x > 0);
+    // Before binding the output: feathering the mask renders through other targets and programs.
+    const mask = this.layerMask(clip, W, H, scale);
     const out = this.pool.get(W, H);
     out.bind();
     const p = this.use('layer');
@@ -902,7 +971,12 @@ export class Renderer {
     gl.uniform1f(p.u('u_opacity'), Math.max(0, Math.min(1, opacity)));
     gl.uniform1i(p.u('u_mode'), blend ?? blendIndex[v.blendMode] ?? 0);
     gl.uniform1f(p.u('u_feather'), 0);
+    this.bindTex(p, 'u_mask', mask?.tex ?? src.tgt.tex, 2);
+    gl.uniform1i(p.u('u_hasMask'), mask ? 1 : 0);
+    gl.uniform1i(p.u('u_maskInvert'), mask?.invert ? 1 : 0);
+    gl.uniform1f(p.u('u_maskDensity'), mask?.density ?? 1);
     this.draw();
+    if (mask?.owned) this.pool.release(mask.owned);
     void seq;
     return out;
   }
@@ -994,16 +1068,21 @@ export class Renderer {
     }
     if (cur === acc) return acc;
     const opacity = evalParam(clip.video!.opacity, lt, 100) / 100;
-    if (opacity >= 0.999) return cur;
-    // mix(acc, adjusted, opacity)
+    const mask = this.layerMask(clip, acc.width, acc.height, scale);
+    if (opacity >= 0.999 && !mask) return cur;
+    // mix(acc, adjusted, opacity × mask)
     const out = this.pool.get(acc.width, acc.height);
     out.bind();
-    const p = this.use('transition');
+    const p = this.use('maskmix');
     this.bindTex(p, 'u_from', acc.tex, 0);
     this.bindTex(p, 'u_to', cur.tex, 1);
-    this.gl.uniform1f(p.u('u_p'), opacity);
-    this.gl.uniform1i(p.u('u_kind'), 0);
+    this.bindTex(p, 'u_mask', mask?.tex ?? acc.tex, 2);
+    this.gl.uniform1i(p.u('u_hasMask'), mask ? 1 : 0);
+    this.gl.uniform1i(p.u('u_maskInvert'), mask?.invert ? 1 : 0);
+    this.gl.uniform1f(p.u('u_maskDensity'), mask?.density ?? 1);
+    this.gl.uniform1f(p.u('u_p'), Math.max(0, Math.min(1, opacity)));
     this.draw();
+    if (mask?.owned) this.pool.release(mask.owned);
     this.pool.release(cur);
     return out;
   }
@@ -1095,6 +1174,13 @@ export class Renderer {
         if (c.type === 'nested' && c.sequenceId && project.sequences[c.sequenceId]) {
           await visit(project.sequences[c.sequenceId], c.in + (tt - c.start) * c.speed, depth + 1);
           continue;
+        }
+        // Photo rasters arrive from the main thread; wait for any this frame shows.
+        for (const id of [c.type === 'raster' ? c.raster?.id : undefined, c.video?.mask?.enabled ? c.video.mask.raster.id : undefined]) {
+          while (id && c.enabled && !this.rasters.has(id)) {
+            if (performance.now() - started > timeoutMs) throw new Error(`Timed out loading the pixels of "${c.name}"`);
+            await sleep(5);
+          }
         }
         if (c.type !== 'media' || !c.mediaId || !c.video) continue;
         const m = project.media[c.mediaId];

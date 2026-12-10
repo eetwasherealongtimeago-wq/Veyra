@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { launch, stubSave, stubOpen, menu, tempDir, toastWith, FFMPEG, type Veyra } from './helpers';
 
 /** Decoded RGBA pixels of an image file. */
@@ -122,10 +123,13 @@ test('photo mode: canvas, layers, blend and opacity, export with transparency, s
     await expect.poll(() => layerNames(v)).toEqual(['Text', 'red', 'Color fill']);
 
     // Save, close, reopen from Recent: same layers, still a photo.
-    const file = join(dir, 'Poster.veyra');
-    await stubSave(v.app, file);
+    // Asked for a .veyra name, it saves a .veyraphoto: the picture first, then the document.
+    await stubSave(v.app, join(dir, 'Poster.veyra'));
     await v.win.keyboard.press('Control+s');
     await expect(v.win.locator('.tb-save')).toHaveText(/Saved/);
+    const file = join(dir, 'Poster.veyraphoto');
+    expect(existsSync(join(dir, 'Poster.veyra'))).toBe(false);
+    expect(execFileSync('tar', ['tf', file], { encoding: 'utf8' }).trim().split('\n').slice(0, 3)).toEqual(['composite.png', 'document.json', 'thumbnail.jpg']);
     await menu(v, 'File', 'Close project');
     await expect(home).toBeVisible();
     await home.locator('.dlg-list-row', { hasText: 'Poster' }).click();

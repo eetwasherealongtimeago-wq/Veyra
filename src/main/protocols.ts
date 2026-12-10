@@ -1,5 +1,6 @@
 import { protocol, net } from 'electron';
 import { createReadStream, promises as fsp } from 'node:fs';
+import { compositeRange } from './photofile';
 import { extname, join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Readable } from 'node:stream';
@@ -68,8 +69,11 @@ export function handleProtocols(rendererDir: string): void {
     try {
       const filePath = decodeMediaUrl(request.url);
       const stat = await fsp.stat(filePath);
-      const size = stat.size;
-      const type = MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+      // A photo document is served as its flattened picture, read in place from the file.
+      const photo = extname(filePath).toLowerCase() === '.veyraphoto' ? await compositeRange(filePath) : null;
+      const base = photo?.offset ?? 0;
+      const size = photo?.size ?? stat.size;
+      const type = photo ? 'image/png' : (MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream');
       const range = request.headers.get('range');
       const baseHeaders: Record<string, string> = {
         'Accept-Ranges': 'bytes',
@@ -95,13 +99,13 @@ export function handleProtocols(rendererDir: string): void {
         if (start > end || start >= size) {
           return new Response(null, { status: 416, headers: { ...baseHeaders, 'Content-Range': `bytes */${size}` } });
         }
-        const stream = createReadStream(filePath, { start, end, highWaterMark: 1 << 20 });
+        const stream = createReadStream(filePath, { start: base + start, end: base + end, highWaterMark: 1 << 20 });
         return new Response(Readable.toWeb(stream) as ReadableStream, {
           status: 206,
           headers: { ...baseHeaders, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1) },
         });
       }
-      const stream = createReadStream(filePath, { highWaterMark: 1 << 20 });
+      const stream = createReadStream(filePath, photo ? { start: base, end: base + size - 1, highWaterMark: 1 << 20 } : { highWaterMark: 1 << 20 });
       return new Response(Readable.toWeb(stream) as ReadableStream, {
         status: 200,
         headers: { ...baseHeaders, 'Content-Length': String(size) },

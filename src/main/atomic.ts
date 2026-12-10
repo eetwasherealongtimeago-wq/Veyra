@@ -9,7 +9,7 @@ import { dirname, basename, join } from 'node:path';
 export async function writeFileAtomic(path: string, data: string | Uint8Array): Promise<number> {
   const dir = dirname(path);
   await fsp.mkdir(dir, { recursive: true });
-  const tmp = join(dir, `.${basename(path)}.${process.pid}.${Date.now()}.tmp`);
+  const tmp = tempPathFor(path);
   const fh = await fsp.open(tmp, 'w');
   let bytes = 0;
   try {
@@ -20,27 +20,29 @@ export async function writeFileAtomic(path: string, data: string | Uint8Array): 
   } finally {
     await fh.close();
   }
-  try {
-    await fsp.rename(tmp, path);
-  } catch (err) {
-    // Windows can transiently fail rename when a sync client / AV holds the file. Retry briefly.
-    let lastErr = err;
-    for (let i = 0; i < 5; i++) {
+  await renameOver(tmp, path);
+  return bytes;
+}
+
+/** Rename a finished temp file over its destination, retrying briefly (Windows can hold files). */
+export async function renameOver(tmp: string, path: string): Promise<void> {
+  let lastErr: unknown = null;
+  for (let i = 0; i < 6; i++) {
+    try {
+      await fsp.rename(tmp, path);
+      return;
+    } catch (e) {
+      lastErr = e;
       await new Promise((r) => setTimeout(r, 50 * (i + 1)));
-      try {
-        await fsp.rename(tmp, path);
-        lastErr = null;
-        break;
-      } catch (e) {
-        lastErr = e;
-      }
-    }
-    if (lastErr) {
-      await fsp.rm(tmp, { force: true });
-      throw lastErr;
     }
   }
-  return bytes;
+  await fsp.rm(tmp, { force: true });
+  throw lastErr;
+}
+
+/** A temp file next to `path` for an atomic write. */
+export function tempPathFor(path: string): string {
+  return join(dirname(path), `.${basename(path)}.${process.pid}.${Date.now()}.tmp`);
 }
 
 export async function readJson<T>(path: string, fallback: T): Promise<T> {

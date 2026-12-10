@@ -29,6 +29,9 @@ fileAssociations:
   - ext: veyrapack
     name: Veyra package
     role: Editor
+  - ext: veyraphoto
+    name: Veyra photo
+    role: Editor
 
 mac:
   icon: build/icon-mac.png

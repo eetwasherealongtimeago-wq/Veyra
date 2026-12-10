@@ -13,6 +13,7 @@ import { IconButton, Select, cx, showMenu } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { keysFor } from '../services/commands';
 import { TransformOverlay } from './TransformOverlay';
+import { attachEngine, detachEngine } from '../photo/raster';
 
 const engines: Partial<Record<ViewerId, EngineClient>> = {};
 export const viewerEngine = (id: ViewerId) => engines[id] ?? null;
@@ -37,6 +38,8 @@ export function Viewer({ id, compact, photo }: { id: ViewerId; compact?: boolean
     const client = new EngineClient(canvas, id);
     engines[id] = client;
     tr.attach(client);
+    // Photo layers and masks: the canvas gets every raster, and every change to one.
+    if (id === 'program') attachEngine(client);
     client.onFrameRect = (r) => setRect(r);
     client.onOffline = () => {};
     const ro = new ResizeObserver(() => {
@@ -49,6 +52,7 @@ export function Viewer({ id, compact, photo }: { id: ViewerId; compact?: boolean
     ro.observe(host);
     return () => {
       ro.disconnect();
+      if (id === 'program') detachEngine(client);
       tr.detach(client);
       client.dispose();
       if (engines[id] === client) delete engines[id];

@@ -285,6 +285,17 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
       case 'grab':
         void grab(msg.id, msg.t, msg.width, msg.sequenceId);
         break;
+      case 'raster':
+        renderer?.setRaster(msg.id, msg.width, msg.height, msg.bitmap);
+        msg.bitmap?.close();
+        break;
+      case 'rasterPatch':
+        renderer?.patchRaster(msg.id, msg.x, msg.y, msg.bitmap);
+        msg.bitmap.close();
+        break;
+      case 'rasterDrop':
+        renderer?.dropRaster(msg.id);
+        break;
       case 'maskPreview':
         maskPreview = { clipId: msg.clipId, nodeId: msg.nodeId };
         invalidate();

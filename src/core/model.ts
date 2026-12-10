@@ -241,6 +241,28 @@ export interface ColorGrade {
   nodes: GradeNode[];
 }
 
+/**
+ * Pixels stored with a photo document: a painted layer or a mask. `rev` changes with every edit
+ * and names the stored PNG, so undo, crash recovery and version history can find any state.
+ */
+export interface RasterRef {
+  id: string;
+  rev: string;
+  width: number;
+  height: number;
+}
+
+/** A layer mask in canvas space: white shows the layer, black hides it. */
+export interface LayerMask {
+  raster: RasterRef;
+  enabled: boolean;
+  invert: boolean;
+  /** 0 to 1: how much of the mask applies (1 = fully). */
+  density: number;
+  /** Softens the mask edge, in canvas pixels. */
+  feather: number;
+}
+
 export interface VideoProps {
   transform: Transform;
   fit: FitMode;
@@ -248,6 +270,8 @@ export interface VideoProps {
   blendMode: BlendMode;
   effects: Effect[];
   grade: ColorGrade;
+  /** Photo layers: a mask painted or made from a selection. */
+  mask?: LayerMask;
 }
 
 export interface AudioProps {
@@ -286,7 +310,7 @@ export interface TextStyle {
   animDuration: Time;
 }
 
-export type ClipType = 'media' | 'color' | 'text' | 'adjustment' | 'nested';
+export type ClipType = 'media' | 'color' | 'text' | 'adjustment' | 'nested' | 'raster';
 
 export interface Clip {
   id: string;
@@ -312,6 +336,8 @@ export interface Clip {
   /** Solid color for 'color' clips. */
   color?: string;
   text?: TextStyle;
+  /** Pixels of a 'raster' clip (a photo layer you paint on). */
+  raster?: RasterRef;
   video?: VideoProps;
   audio?: AudioProps;
   markers: Marker[];
