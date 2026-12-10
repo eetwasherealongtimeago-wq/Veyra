@@ -28,8 +28,11 @@ export function uninstallTarget(): UninstallTarget {
   return { ok: false, reason: 'Veyra can remove itself on macOS and Windows only.' };
 }
 
-/** Start the helper. The caller must exit the app promptly: the helper waits for this process to end. */
-export function startUninstall(purge: boolean): void {
+/**
+ * Start the removal. The caller must exit the app promptly: the helper waits for this process to end.
+ * Returns a note for the user when part of the job is left to them.
+ */
+export function startUninstall(purge: boolean): string | null {
   const t = uninstallTarget();
   if (!t.ok) throw new Error(t.reason);
   const data = purge ? app.getPath('userData') : '';
@@ -41,17 +44,7 @@ export function startUninstall(purge: boolean): void {
     // removes the install folder; --delete-app-data also removes %APPDATA%\Veyra.
     spawn(t.path, purge ? ['/S', '--delete-app-data'] : ['/S'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     const standard = join(app.getPath('appData'), 'Veyra');
-    if (data && data.toLowerCase() !== standard.toLowerCase()) {
-      // A custom data folder (VEYRA_USER_DATA): delete it once this process has let go of it.
-      const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
-      const script = [
-        `Start-Transcript -LiteralPath (Join-Path $env:TEMP 'veyra-uninstall.log') -Force | Out-Null`,
-        `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue`,
-        `for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath ${q(data)}); $i++) { Remove-Item -LiteralPath ${q(data)} -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }`,
-        `Stop-Transcript | Out-Null`,
-      ].join('; ');
-      const encoded = Buffer.from(script, 'utf16le').toString('base64');
-      spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    }
+    if (data && data.toLowerCase() !== standard.toLowerCase()) return `The uninstaller removes ${standard} only. Delete ${data} yourself once Veyra has closed.`;
   }
+  return null;
 }

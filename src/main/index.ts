@@ -31,8 +31,8 @@ prepareSelfTest();
 if (process.argv.includes('--uninstall')) {
   try {
     if (!app.requestSingleInstanceLock()) throw new Error('Veyra is running. Quit it, then run this again.');
-    startUninstall(process.argv.includes('--purge'));
-    process.stdout.write('Removing Veyra. Your projects and media are kept.\n');
+    const note = startUninstall(process.argv.includes('--purge'));
+    process.stdout.write(`Removing Veyra. Your projects and media are kept.\n${note ? `${note}\n` : ''}`);
     app.exit(0);
   } catch (e) {
     process.stderr.write(`Veyra could not uninstall: ${(e as Error).message}\n`);

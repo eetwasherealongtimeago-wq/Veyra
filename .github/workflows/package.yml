@@ -134,18 +134,18 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
+          # The standard data folder, which the uninstaller's --delete-app-data removes.
+          Remove-Item Env:VEYRA_USER_DATA -ErrorAction SilentlyContinue
           $exe = Join-Path $env:LOCALAPPDATA 'Programs\Veyra\Veyra.exe'
-          $data = Join-Path $env:RUNNER_TEMP 'veyra-data'
+          $data = Join-Path $env:APPDATA 'Veyra'
           New-Item -ItemType Directory -Force $data | Out-Null
           Set-Content (Join-Path $data 'settings.json') '{}'
-          $env:VEYRA_USER_DATA = $data
           $p = Start-Process -FilePath $exe -ArgumentList '--uninstall','--purge' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Veyra --uninstall exited with $($p.ExitCode)" }
           for ($i = 0; $i -lt 240 -and ((Test-Path $exe) -or (Test-Path $data)); $i++) { Start-Sleep -Milliseconds 500 }
-          $log = Join-Path $env:TEMP 'veyra-uninstall.log'
           if ((Test-Path $exe) -or (Test-Path $data)) {
             Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Veyra|Au_' } | Format-Table ProcessId, Name, CommandLine -AutoSize | Out-String -Width 400 | Write-Host
-            if (Test-Path $log) { Get-Content $log | Write-Host }
+            if (Test-Path $data) { Get-ChildItem -Recurse $data | Select-Object -First 20 FullName | Out-String | Write-Host }
           }
           if (Test-Path $exe) { throw "$exe is still there" }
           if (Test-Path $data) { throw "$data is still there" }
