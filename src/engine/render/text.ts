@@ -86,7 +86,7 @@ export function layoutText(style: TextStyle, scale: number, lt: Time, duration: 
       break;
     case 'fall':
       opacity *= ease(pout);
-      dy -= (1 - ease(pout)) * px * 0.6;
+      dy += (1 - ease(pout)) * px * 0.6;
       break;
     case 'pop':
       sc *= 0.7 + 0.3 * ease(pout);
