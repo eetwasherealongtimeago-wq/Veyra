@@ -529,6 +529,47 @@ void main() {
   o = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }`;
 
+/**
+ * Rec.709 limited-range 4:2:0 for video encoders. Each RGBA8 texel packs four
+ * neighbouring samples. Rows [0, H) hold Y. After them come the U rows, then the V
+ * rows, two chroma rows per texture row (the texture is exactly 2 × u_qw texels wide),
+ * so each plane is one contiguous span. Chroma is sited left (the H.264/HEVC default):
+ * a 1-2-1 filter across x and the mean of the two rows across y.
+ */
+export const FS_YUV420 = `#version 300 es
+${COMMON}
+uniform sampler2D u_src;
+uniform ivec2 u_size;
+uniform int u_qw;
+vec3 px(int x, int y) {
+  return clamp(texelFetch(u_src, clamp(ivec2(x, y), ivec2(0), u_size - 1), 0).rgb, 0.0, 1.0);
+}
+vec3 chromaRgb(int x, int y) {
+  vec3 c = vec3(0.0);
+  for (int r = 0; r < 2; r++) c += px(2 * x - 1, 2 * y + r) + 2.0 * px(2 * x, 2 * y + r) + px(2 * x + 1, 2 * y + r);
+  return c / 8.0;
+}
+void main() {
+  ivec2 f = ivec2(gl_FragCoord.xy);
+  vec4 v;
+  if (f.y < u_size.y) {
+    for (int k = 0; k < 4; k++) v[k] = (16.0 + 219.0 * luma(px(f.x * 4 + k, f.y))) / 255.0;
+  } else {
+    int ch = (u_size.y + 1) / 2;
+    int q = (f.y - u_size.y) * 2 + (f.x >= u_qw ? 1 : 0);
+    bool isU = q < ch;
+    int row = isU ? q : q - ch;
+    int x0 = (f.x % u_qw) * 4;
+    for (int k = 0; k < 4; k++) {
+      vec3 c = chromaRgb(x0 + k, row);
+      float L = luma(c);
+      float d = isU ? (c.b - L) / 1.8556 : (c.r - L) / 1.5748;
+      v[k] = (128.0 + 224.0 * d) / 255.0;
+    }
+  }
+  o = v;
+}`;
+
 /** Scope point-cloud vertex shader: one point per sample pixel. */
 export const VS_SCOPE = `#version 300 es
 precision highp float;

@@ -109,6 +109,6 @@ export async function toastWith(v: Veyra, text: string, timeout = 30_000): Promi
   return (await v.win.locator('.toast').allTextContents()).find((t) => t.includes(text)) ?? '';
 }
 
-export function probe(file: string): { streams: { codec_type: string; codec_name: string; nb_read_frames?: string; width?: number }[]; format: { duration: string } } {
+export function probe(file: string): { streams: { codec_type: string; codec_name: string; nb_read_frames?: string; width?: number; color_space?: string; color_transfer?: string; color_primaries?: string; color_range?: string }[]; format: { duration: string } } {
   return JSON.parse(execFileSync(FFPROBE, ['-v', 'error', '-count_frames', '-print_format', 'json', '-show_streams', '-show_format', file]).toString());
 }

@@ -35,6 +35,8 @@ test('exports an In/Out range to H.264 and verifies it', async () => {
     const info = probe(file);
     const video = info.streams.find((s) => s.codec_type === 'video')!;
     expect(video.codec_name).toBe('h264');
+    // Tagged as Rec.709 video like the source, not as the canvas's sRGB.
+    expect([video.color_space, video.color_transfer, video.color_primaries, video.color_range]).toEqual(['bt709', 'bt709', 'bt709', 'tv']);
     expect(Number(video.nb_read_frames)).toBeGreaterThanOrEqual(59);
     expect(Number(video.nb_read_frames)).toBeLessThanOrEqual(61);
     expect(info.streams.some((s) => s.codec_type === 'audio')).toBe(true);

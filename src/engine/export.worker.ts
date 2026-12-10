@@ -4,12 +4,15 @@
  * then either encodes with WebCodecs and muxes with mediabunny, or hands raw RGBA
  * frames back for FFmpeg (ProRes, DNxHR…).
  */
-import { Output, Mp4OutputFormat, MovOutputFormat, WebMOutputFormat, MkvOutputFormat, StreamTarget, CanvasSource, AudioSampleSource, AudioSample, canEncodeAudio, type StreamTargetChunk } from 'mediabunny';
+import { Output, Mp4OutputFormat, MovOutputFormat, WebMOutputFormat, MkvOutputFormat, StreamTarget, VideoSampleSource, VideoSample, AudioSampleSource, AudioSample, canEncodeAudio, type StreamTargetChunk } from 'mediabunny';
 import { registerAacEncoder } from '@mediabunny/aac-encoder';
 import type { Project } from '@core/model';
 import { FLICKS, frameDuration, type Rational, type Time } from '@core/time';
 import { Renderer } from './render/renderer';
 import { loadWorkerFonts } from './render/fonts';
+
+/** Frames go to the encoder as I420 in this space, so files are tagged like the source video. */
+const REC709: VideoColorSpaceInit = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false };
 
 export interface ExportJob {
   project: Project;
@@ -78,11 +81,10 @@ async function run(job: ExportJob) {
     renderer.playing = true; // sequential decoding
   }
   const scale = job.width / seq.settings.width;
-  const view = { zoom: 0, panX: 0, panY: 0, checker: false, channel: 0, zebra: false };
   let encoderName = 'ffmpeg';
 
   let output: Output | null = null;
-  let vsrc: CanvasSource | null = null;
+  let vsrc: VideoSampleSource | null = null;
   let asrc: AudioSampleSource | null = null;
   if (job.mode === 'webcodecs') {
     const writable = new WritableStream<StreamTargetChunk>({
@@ -97,7 +99,7 @@ async function run(job: ExportJob) {
     const format = job.container === 'mov' ? new MovOutputFormat() : job.container === 'webm' ? new WebMOutputFormat() : job.container === 'mkv' ? new MkvOutputFormat() : new Mp4OutputFormat();
     output = new Output({ format, target: new StreamTarget(writable, { chunked: true, chunkSize: 4 * 1024 * 1024 }) });
     if (job.video) {
-      vsrc = new CanvasSource(canvas, {
+      vsrc = new VideoSampleSource({
         codec: job.video.codec,
         bitrate: job.video.bitrate,
         keyFrameInterval: job.video.keyFrameSec,
@@ -154,9 +156,14 @@ async function run(job: ExportJob) {
     await renderer.prepare(seq, t, 30000);
     const tgt = renderer.renderSequence(seq, t, scale);
     if (job.mode === 'webcodecs') {
-      renderer.present(tgt, view, job.width, job.height);
+      if (tgt.width !== job.width || tgt.height !== job.height) throw new Error(`Rendered ${tgt.width}×${tgt.height} for a ${job.width}×${job.height} export.`);
+      const { data, layout } = renderer.readI420(tgt);
       renderer.releaseTarget(tgt);
-      if (vsrc) await vsrc.add(i * (fd / FLICKS), fd / FLICKS);
+      if (vsrc) {
+        const sample = new VideoSample(data, { format: 'I420', codedWidth: job.width, codedHeight: job.height, timestamp: i * (fd / FLICKS), duration: fd / FLICKS, colorSpace: REC709, layout });
+        await vsrc.add(sample);
+        sample.close();
+      }
       if (i === 0 && asrc) audioDone = feedAudio();
     } else {
       const px = renderer.readPixels(tgt);

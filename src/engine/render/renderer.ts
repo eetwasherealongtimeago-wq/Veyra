@@ -64,6 +64,7 @@ export class Renderer {
   private curveTex = new Map<string, WebGLTexture>();
   private textTex = new Map<string, SourceTex & { stamp: string }>();
   private scopeTarget: Target | null = null;
+  private yuvTarget: Target | null = null;
   private scopeVao: WebGLVertexArrayObject;
   playing = false;
   preferProxies = true;
@@ -96,6 +97,7 @@ export class Renderer {
     mk('transition', S.FS_TRANSITION);
     mk('present', S.FS_PRESENT);
     mk('scopeResolve', S.FS_SCOPE_RESOLVE);
+    mk('yuv420', S.FS_YUV420);
     mk('scopePoint', S.FS_SCOPE_POINT, S.VS_SCOPE);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -1056,6 +1058,35 @@ export class Renderer {
     gl.readPixels(0, 0, src.width, src.height, gl.RGBA, gl.UNSIGNED_BYTE, buf);
     tmp.dispose();
     return buf;
+  }
+
+  /**
+   * The frame as Rec.709 limited-range I420 for a video encoder, with a plane layout
+   * for VideoFrame. Converting here keeps the matrix and range the same on every
+   * platform encoder, and lets the file carry Rec.709 tags instead of canvas sRGB.
+   */
+  readI420(src: Target): { data: Uint8Array; layout: { offset: number; stride: number }[] } {
+    const gl = this.gl;
+    const W = src.width;
+    const H = src.height;
+    const ch = Math.ceil(H / 2);
+    const qw = Math.ceil(Math.ceil(W / 2) / 4); // texels per chroma row
+    const tw = qw * 2; // always ≥ ceil(W / 4), the texels per luma row
+    const th = H + ch;
+    if (!this.yuvTarget || this.yuvTarget.width !== tw || this.yuvTarget.height !== th) {
+      this.yuvTarget?.dispose();
+      this.yuvTarget = new Target(gl, tw, th, false);
+    }
+    this.yuvTarget.bind();
+    const p = this.use('yuv420');
+    this.bindTex(p, 'u_src', src.tex, 0);
+    gl.uniform2i(p.u('u_size'), W, H);
+    gl.uniform1i(p.u('u_qw'), qw);
+    this.draw();
+    const data = new Uint8Array(tw * th * 4);
+    gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    const stride = tw * 4;
+    return { data, layout: [{ offset: 0, stride }, { offset: H * stride, stride: qw * 4 }, { offset: H * stride + ch * qw * 4, stride: qw * 4 }] };
   }
 
   /** GPU scopes. Returns RGBA8 image (width × height) for the requested kind. */
