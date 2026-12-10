@@ -445,3 +445,12 @@
 .sb-item.warn { color: var(--warn); }
 .warn-text { color: var(--warn); }
 .pool-item.drop-target, .crumbs button.drop-target { box-shadow: inset 0 0 0 1px var(--select); background: var(--hover); }
+.fx-slot.open { box-shadow: inset 0 0 0 1px var(--select); color: var(--text); }
+.fx-pop { position: fixed; z-index: 60; width: 300px; background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
+.fx-pop-head { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--line); }
+.fx-pop-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-pop-where { flex: 1; color: var(--text-3); font-size: var(--fs-s); }
+.fx-pop-body { padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
+.fx-pop-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; min-height: 26px; }
+.fx-pop-row > label { color: var(--text-2); font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-pop-row .slider { flex: 1; }

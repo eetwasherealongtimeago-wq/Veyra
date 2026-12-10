@@ -1,11 +1,14 @@
 /** Audio mixer: per-track faders, pan, mute/solo, meters; master with loudness. */
-import { useEffect, useRef, useState } from 'react';
-import type { Sequence, Track } from '@core/model';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { Draft } from 'immer';
+import type { Effect, Sequence, Track } from '@core/model';
 import { gainToDb } from '@core/params';
 import { act, actSeq, useSequence } from '../state/project';
 import { program } from '../services/transport';
 import { createEffect, EFFECTS, EFFECT_MAP } from '@core/effects';
-import { cx, IconButton, NumberField, showMenu } from '../ui/controls';
+import type { ParamSpec } from '@core/effects';
+import { Checkbox, cx, IconButton, NumberField, Select, Slider, showMenu } from '../ui/controls';
 import { drawMeter } from './Meters';
 
 const MIN_DB = -60;
@@ -14,8 +17,17 @@ const FADER_MAX = 12;
 const dbToPos = (db: number) => (db <= MIN_DB ? 0 : Math.pow((db - MIN_DB) / (FADER_MAX - MIN_DB), 2.2));
 const posToDb = (p: number) => (p <= 0.001 ? -Infinity : MIN_DB + Math.pow(p, 1 / 2.2) * (FADER_MAX - MIN_DB));
 
+/** The bus effect being edited: on an audio track, or on the master when `trackId` is null. */
+interface FxEdit {
+  trackId: string | null;
+  fxId: string;
+  x: number;
+  y: number;
+}
+
 export function Mixer() {
   const seq = useSequence();
+  const [edit, setEdit] = useState<FxEdit | null>(null);
   const [levels, setLevels] = useState<{ tracks: Record<string, number>; master: [number, number]; lufs: { m: number; s: number; i: number; tp: number } | null }>({ tracks: {}, master: [0, 0], lufs: null });
   useEffect(() => {
     let raf = 0;
@@ -49,10 +61,11 @@ export function Mixer() {
       </div>
       <div className="strips">
         {seq.audioTracks.map((t, i) => (
-          <Strip key={t.id} seq={seq} track={t} name={`A${i + 1}`} level={levels.tracks[t.id] ?? 0} />
+          <Strip key={t.id} seq={seq} track={t} name={`A${i + 1}`} level={levels.tracks[t.id] ?? 0} onEdit={setEdit} editing={edit?.fxId} />
         ))}
-        <MasterStrip seq={seq} level={levels.master} />
+        <MasterStrip seq={seq} level={levels.master} onEdit={setEdit} editing={edit?.fxId} />
       </div>
+      {edit && <BusEffectPanel seq={seq} edit={edit} onClose={() => setEdit(null)} />}
     </div>
   );
 }
@@ -148,7 +161,7 @@ function Meter({ peaks }: { peaks: number[] }) {
   return <canvas ref={ref} className="strip-meter" />;
 }
 
-function Strip({ seq, track, name, level }: { seq: Sequence; track: Track; name: string; level: number }) {
+function Strip({ seq, track, name, level, onEdit, editing }: { seq: Sequence; track: Track; name: string; level: number; onEdit: (e: FxEdit) => void; editing?: string }) {
   const upd = (label: string, fn: (t: Track) => void, gesture?: string) =>
     act(
       label,
@@ -163,7 +176,7 @@ function Strip({ seq, track, name, level }: { seq: Sequence; track: Track; name:
       <div className="strip-name" title={track.name}>
         <b>{name}</b> {/^[VA]\d+$/.test(track.name) ? '' : track.name}
       </div>
-      <FxSlots seq={seq} track={track} />
+      <FxSlots seq={seq} track={track} onEdit={onEdit} editing={editing} />
       <div className="strip-pan">
         <NumberField value={track.pan * 100} min={-100} max={100} step={1} format={(v) => (Math.round(v) === 0 ? 'C' : v < 0 ? `L${Math.round(-v)}` : `R${Math.round(v)}`)} onChange={(v) => upd('Track pan', (t) => void (t.pan = Math.round(v) / 100), `pan-${track.id}`)} defaultValue={0} title="Pan" width={52} />
       </div>
@@ -184,28 +197,11 @@ function Strip({ seq, track, name, level }: { seq: Sequence; track: Track; name:
   );
 }
 
-function FxSlots({ seq, track }: { seq: Sequence; track: Track }) {
+function FxSlots({ seq, track, onEdit, editing }: { seq: Sequence; track: Track; onEdit: (e: FxEdit) => void; editing?: string }) {
   return (
     <div className="strip-fx">
-      {track.effects.map((fx, i) => (
-        <button
-          key={fx.id}
-          type="button"
-          className={cx('fx-slot', !fx.enabled && 'off')}
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            showMenu(
-              [
-                { label: fx.enabled ? 'Bypass' : 'Enable', run: () => actSeq('Track effect', (s) => { const t = s.audioTracks.find((x) => x.id === track.id)!; t.effects[i].enabled = !t.effects[i].enabled; }) },
-                { label: 'Remove', danger: true, run: () => actSeq('Remove track effect', (s) => { const t = s.audioTracks.find((x) => x.id === track.id)!; t.effects.splice(i, 1); }) },
-              ],
-              r.left,
-              r.bottom,
-            );
-          }}
-        >
-          {EFFECT_MAP[fx.type]?.name ?? fx.type}
-        </button>
+      {track.effects.map((fx) => (
+        <FxSlot key={fx.id} fx={fx} open={editing === fx.id} onOpen={(r) => onEdit({ trackId: track.id, fxId: fx.id, x: r.left, y: r.bottom + 2 })} />
       ))}
       <IconButton
         icon="plus"
@@ -214,7 +210,14 @@ function FxSlots({ seq, track }: { seq: Sequence; track: Track }) {
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           showMenu(
-            EFFECTS.filter((x) => x.target === 'audio').map((x) => ({ label: x.name, run: () => actSeq(`Add ${x.name}`, (s) => void s.audioTracks.find((t) => t.id === track.id)!.effects.push(createEffect(x.type))) })),
+            EFFECTS.filter((x) => x.target === 'audio').map((x) => ({
+              label: x.name,
+              run: () => {
+                const fx = createEffect(x.type);
+                actSeq(`Add ${x.name}`, (s) => void s.audioTracks.find((t) => t.id === track.id)!.effects.push(fx));
+                onEdit({ trackId: track.id, fxId: fx.id, x: r.left, y: r.bottom + 2 });
+              },
+            })),
             r.left,
             r.bottom,
           );
@@ -225,17 +228,108 @@ function FxSlots({ seq, track }: { seq: Sequence; track: Track }) {
   );
 }
 
-function MasterStrip({ seq, level }: { seq: Sequence; level: [number, number] }) {
+function FxSlot({ fx, open, onOpen }: { fx: Effect; open: boolean; onOpen: (r: DOMRect) => void }) {
+  return (
+    <button type="button" className={cx('fx-slot', !fx.enabled && 'off', open && 'open')} data-tip={fx.enabled ? 'Edit effect' : 'Edit effect (bypassed)'} onClick={(e) => onOpen(e.currentTarget.getBoundingClientRect())}>
+      {EFFECT_MAP[fx.type]?.name ?? fx.type}
+    </button>
+  );
+}
+
+/** Floating editor for a track or master effect. It stays open while you play and listen. */
+function BusEffectPanel({ seq, edit, onClose }: { seq: Sequence; edit: FxEdit; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x: edit.x, y: edit.y });
+  const list = (s: Sequence | Draft<Sequence>) => (edit.trackId ? s.audioTracks.find((t) => t.id === edit.trackId)?.effects : s.master.effects);
+  const fx = list(seq)?.find((f) => f.id === edit.fxId);
+  const spec = fx ? EFFECT_MAP[fx.type] : undefined;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  // Keep the panel on screen.
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const x = Math.max(6, Math.min(edit.x, window.innerWidth - r.width - 6));
+    const y = edit.y + r.height > window.innerHeight - 6 ? Math.max(6, edit.y - r.height - 24) : edit.y;
+    setPos({ x, y });
+  }, [edit.x, edit.y, edit.fxId]);
+  // Removed (or undone away): nothing to edit.
+  useEffect(() => {
+    if (!fx) onClose();
+  }, [fx, onClose]);
+  if (!fx || !spec) return null;
+  const where = edit.trackId ? `A${seq.audioTracks.findIndex((t) => t.id === edit.trackId) + 1}` : 'Master';
+  const update = (label: string, fn: (e: Draft<Effect>) => void) =>
+    actSeq(label, (s) => {
+      const e = list(s)?.find((f) => f.id === edit.fxId);
+      if (e) fn(e);
+    });
+  const remove = () => {
+    actSeq(`Remove ${spec.name}`, (s) => {
+      const l = list(s);
+      const i = l?.findIndex((f) => f.id === edit.fxId) ?? -1;
+      if (l && i >= 0) l.splice(i, 1);
+    });
+    onClose();
+  };
+  return createPortal(
+    <div ref={ref} className="fx-pop" style={{ left: pos.x, top: pos.y }} role="dialog" aria-label={`${spec.name} on ${where}`}>
+      <div className="fx-pop-head">
+        <Checkbox checked={fx.enabled} onChange={(v) => update(v ? 'Enable effect' : 'Bypass effect', (e) => void (e.enabled = v))} title={fx.enabled ? 'On, click to bypass' : 'Bypassed, click to turn on'} />
+        <span className="fx-pop-title" title={spec.description}>
+          {spec.name}
+        </span>
+        <span className="fx-pop-where">{where}</span>
+        <IconButton icon="trash" tip="Remove effect" size={12} onClick={remove} />
+        <IconButton icon="close" tip="Close" size={12} onClick={onClose} />
+      </div>
+      <div className="fx-pop-body">
+        {spec.params.map((ps) => (
+          <BusParam key={ps.key} ps={ps} value={fx.params[ps.key]?.value ?? ps.default} set={(v) => update(`Change ${spec.name}`, (e) => void (e.params[ps.key] = { ...(e.params[ps.key] ?? {}), value: v }))} />
+        ))}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function BusParam({ ps, value, set }: { ps: ParamSpec; value: unknown; set: (v: number | string | boolean) => void }) {
+  let ctl;
+  if (ps.kind === 'bool') ctl = <Checkbox checked={!!value} onChange={set} />;
+  else if (ps.kind === 'enum') ctl = <Select<string> value={String(value)} options={ps.options ?? []} onChange={set} />;
+  else {
+    const v = Number(value);
+    const lo = ps.softMin ?? ps.min ?? -100;
+    const hi = ps.softMax ?? ps.max ?? 100;
+    ctl = (
+      <>
+        <NumberField value={v} onChange={set} min={ps.min} max={ps.max} step={ps.step ?? (hi - lo > 20 ? 1 : 0.01)} unit={ps.unit ? (ps.unit === '%' ? '%' : ` ${ps.unit}`) : ''} defaultValue={ps.default as number} width={76} />
+        <Slider value={v} min={lo} max={hi} onChange={(x) => set(Number(x.toFixed(3)))} defaultValue={ps.default as number} bipolar={lo < 0 && hi > 0} />
+      </>
+    );
+  }
+  return (
+    <div className="fx-pop-row">
+      <label>{ps.label}</label>
+      <div className="insp-ctl">{ctl}</div>
+    </div>
+  );
+}
+
+function MasterStrip({ seq, level, onEdit, editing }: { seq: Sequence; level: [number, number]; onEdit: (e: FxEdit) => void; editing?: string }) {
   return (
     <div className="strip master">
       <div className="strip-name">
         <b>Master</b>
       </div>
       <div className="strip-fx">
-        {seq.master.effects.map((fx, i) => (
-          <button key={fx.id} type="button" className={cx('fx-slot', !fx.enabled && 'off')} onClick={() => actSeq('Master effect', (s) => void (s.master.effects[i].enabled = !s.master.effects[i].enabled))} data-tip="Click to bypass">
-            {EFFECT_MAP[fx.type]?.name ?? fx.type}
-          </button>
+        {seq.master.effects.map((fx) => (
+          <FxSlot key={fx.id} fx={fx} open={editing === fx.id} onOpen={(r) => onEdit({ trackId: null, fxId: fx.id, x: r.left, y: r.bottom + 2 })} />
         ))}
         <IconButton
           icon="plus"
@@ -244,7 +338,14 @@ function MasterStrip({ seq, level }: { seq: Sequence; level: [number, number] })
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
             showMenu(
-              EFFECTS.filter((x) => x.target === 'audio').map((x) => ({ label: x.name, run: () => actSeq(`Add ${x.name}`, (s) => void s.master.effects.push(createEffect(x.type))) })),
+              EFFECTS.filter((x) => x.target === 'audio').map((x) => ({
+                label: x.name,
+                run: () => {
+                  const fx = createEffect(x.type);
+                  actSeq(`Add ${x.name}`, (s) => void s.master.effects.push(fx));
+                  onEdit({ trackId: null, fxId: fx.id, x: r.left, y: r.bottom + 2 });
+                },
+              })),
               r.left,
               r.bottom,
             );

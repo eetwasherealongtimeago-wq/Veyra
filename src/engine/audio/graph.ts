@@ -3,6 +3,7 @@
  * hear is exactly what gets rendered: clip pieces → clip gain/pan/fx → track fx →
  * track fader/pan → master fx → master fader.
  */
+import { nodeMakeupDb } from './compressor';
 import type { Clip, Effect, MediaItem, Project, Sequence, Track, Transition } from '@core/model';
 import { dbToGain, evalParam } from '@core/params';
 import { FLICKS, type Time } from '@core/time';
@@ -58,6 +59,17 @@ function impulse(ctx: BaseAudioContext, seconds: number, damping: number): Audio
   return buf;
 }
 
+/** WaveShaper curve that passes signal unchanged up to `ceiling` (linear) and holds it there. */
+function clipCurve(ceiling: number): Float32Array<ArrayBuffer> {
+  const n = 4097;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    curve[i] = Math.max(-ceiling, Math.min(ceiling, x));
+  }
+  return curve;
+}
+
 /** Build an effect chain (only audio effects; unknown/disabled ones are skipped). */
 export function buildChain(ctx: BaseAudioContext, effects: Effect[], hasWorklets: boolean): Chain {
   const input = ctx.createGain();
@@ -103,21 +115,27 @@ export function buildChain(ctx: BaseAudioContext, effects: Effect[], hasWorklets
       case 'limiter': {
         const comp = ctx.createDynamicsCompressor();
         const makeup = ctx.createGain();
+        // The compressor node isn't a true peak limiter: a clipper at the ceiling makes sure
+        // no sample passes it. Below the ceiling the clipper leaves the signal untouched.
+        const clipper = fx.type === 'limiter' ? ctx.createWaveShaper() : null;
+        if (clipper) clipper.oversample = '4x';
         const set = (e: Effect) => {
+          // The node adds its own makeup gain; cancel it so only the user's makeup applies.
           if (e.type === 'limiter') {
             comp.threshold.value = num(e, 'ceiling', -1) - 0.5;
             comp.ratio.value = 20;
             comp.attack.value = 0.001;
             comp.release.value = num(e, 'release', 80) / 1000;
             comp.knee.value = 0;
-            makeup.gain.value = 1;
+            makeup.gain.value = dbToGain(-nodeMakeupDb(comp.threshold.value, 0, 20));
+            if (clipper) clipper.curve = clipCurve(dbToGain(num(e, 'ceiling', -1)));
           } else {
             comp.threshold.value = num(e, 'threshold', -18);
             comp.ratio.value = num(e, 'ratio', 3);
             comp.attack.value = num(e, 'attack', 10) / 1000;
             comp.release.value = num(e, 'release', 150) / 1000;
             comp.knee.value = num(e, 'knee', 6);
-            makeup.gain.value = dbToGain(num(e, 'makeup', 0));
+            makeup.gain.value = dbToGain(num(e, 'makeup', 0) - nodeMakeupDb(comp.threshold.value, comp.knee.value, comp.ratio.value));
           }
         };
         set(fx);
@@ -125,6 +143,11 @@ export function buildChain(ctx: BaseAudioContext, effects: Effect[], hasWorklets
         last.connect(comp).connect(makeup);
         nodes.push(comp, makeup);
         last = makeup;
+        if (clipper) {
+          makeup.connect(clipper);
+          nodes.push(clipper);
+          last = clipper;
+        }
         break;
       }
       case 'noiseGate':
