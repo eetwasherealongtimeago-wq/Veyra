@@ -351,6 +351,25 @@ export function addTransition(kind: TransitionKind = 'dissolve', which: 'video' 
     if (sel.size) return (ep.from && sel.has(ep.from.id)) || (ep.to && sel.has(ep.to.id));
     return tr.targeted;
   });
+  if (!chosen.length && sel.size) {
+    // Playhead away from the selection's edits: put transitions on the cuts at either
+    // end of each selected clip, where it meets another clip.
+    const points: { trackId: string; at: Time; audio: boolean }[] = [];
+    for (const id of sel) {
+      const c = seq.clips[id];
+      const tr = c && tracks.find((x) => x.id === c.trackId);
+      if (!c || !tr) continue;
+      for (const at of [c.start, clipEnd(c)]) {
+        const ep = editPointNear(seq, tr.id, at, 0);
+        if (ep?.from && ep.to && !points.some((p) => p.trackId === tr.id && p.at === at)) points.push({ trackId: tr.id, at, audio: tr.kind === 'audio' });
+      }
+    }
+    if (!points.length) return toast('The selected clips don’t meet another clip, so there’s no cut for a transition', 'info');
+    actSeq(points.length > 1 ? 'Add transitions' : 'Add transition', (s) => {
+      for (const p of points) addTransitionTo(s as Sequence, p.trackId, p.at, p.audio ? 'crossfade' : kind, dur, 0);
+    });
+    return;
+  }
   if (!chosen.length) return toast('Move the playhead to an edit point on a targeted track', 'info');
   actSeq('Add transition', (s) => {
     for (const tr of chosen) addTransitionTo(s as Sequence, tr.id, t, tr.kind === 'audio' ? 'crossfade' : kind, dur, tol);
