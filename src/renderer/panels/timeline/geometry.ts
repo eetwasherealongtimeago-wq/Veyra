@@ -97,7 +97,16 @@ export function hitTest(seq: Sequence, l: Layout, v: View, x: number, y: number)
       return { kind: 'transition', tr, row, zone };
     }
   }
+  // Near a cut both the outgoing clip's end and the incoming clip's start are in reach:
+  // take the edge of the clip the pointer is over, then the nearer edge.
   let best: Hit | null = null;
+  let bestScore = Infinity;
+  const consider = (c: Clip, zone: 'start' | 'end', score: number) => {
+    if (score < bestScore) {
+      bestScore = score;
+      best = { kind: 'clip', clip: c, row, zone };
+    }
+  };
   for (const c of Object.values(seq.clips)) {
     if (c.trackId !== row.track.id) continue;
     const x0 = timeToX(v, c.start);
@@ -105,12 +114,9 @@ export function hitTest(seq: Sequence, l: Layout, v: View, x: number, y: number)
     if (x < x0 - EDGE_PX || x > x1 + EDGE_PX) continue;
     const w = x1 - x0;
     const edge = Math.min(EDGE_PX, w / 3);
-    if (Math.abs(x - x0) <= edge) {
-      // Prefer the clip whose start is here over the previous clip's end when both match.
-      best = { kind: 'clip', clip: c, row, zone: 'start' };
-    } else if (Math.abs(x - x1) <= edge) {
-      if (!best) best = { kind: 'clip', clip: c, row, zone: 'end' };
-    } else if (x > x0 && x < x1) return { kind: 'clip', clip: c, row, zone: 'body' };
+    if (Math.abs(x - x0) <= edge) consider(c, 'start', (x >= x0 ? 0 : EDGE_PX) + Math.abs(x - x0));
+    else if (Math.abs(x - x1) <= edge) consider(c, 'end', (x < x1 ? 0 : EDGE_PX) + Math.abs(x - x1));
+    else if (x > x0 && x < x1) return { kind: 'clip', clip: c, row, zone: 'body' };
   }
   return best ?? { kind: 'track', row, t };
 }
