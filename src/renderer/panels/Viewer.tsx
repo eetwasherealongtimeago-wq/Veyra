@@ -17,13 +17,14 @@ import { TransformOverlay } from './TransformOverlay';
 const engines: Partial<Record<ViewerId, EngineClient>> = {};
 export const viewerEngine = (id: ViewerId) => engines[id] ?? null;
 
-export function Viewer({ id, compact }: { id: ViewerId; compact?: boolean }) {
+/** `photo`: a still canvas for photo projects, without the scrubber, transport or playback settings. */
+export function Viewer({ id, compact, photo }: { id: ViewerId; compact?: boolean; photo?: boolean }) {
   const tr = transports[id];
   const wrap = useRef<HTMLDivElement>(null);
   const holder = useRef<HTMLDivElement>(null);
   const active = useEditor((s) => s.activeViewer === id);
   const quality = useSettings((s) => s.previewQuality);
-  const [view, setViewState] = useState<Partial<ViewState>>({ zoom: 0, checker: false, zebra: false, channel: 0 });
+  const [view, setViewState] = useState<Partial<ViewState>>({ zoom: 0, checker: !!photo, zebra: false, channel: 0 });
   const [safe, setSafe] = useState(false);
   const [rect, setRect] = useState({ x: 0, y: 0, w: 0, h: 0 });
 
@@ -62,7 +63,7 @@ export function Viewer({ id, compact }: { id: ViewerId; compact?: boolean }) {
   const dpr = window.devicePixelRatio || 1;
   return (
     <div ref={wrap} className={cx('panel viewer', active && 'active')} onPointerDown={() => useEditor.setState({ activeViewer: id, focus: id })}>
-      <ViewerHeader id={id} view={view} setView={setViewState} safe={safe} setSafe={setSafe} />
+      <ViewerHeader id={id} view={view} setView={setViewState} safe={safe} setSafe={setSafe} photo={photo} />
       <div className="viewer-stage" ref={holder} onWheel={(e) => {
         if (!e.ctrlKey && !e.metaKey) return;
         const z = view.zoom || rect.w / Math.max(1, tr.sequence()?.settings.width ?? 1) / dpr || 1;
@@ -75,15 +76,15 @@ export function Viewer({ id, compact }: { id: ViewerId; compact?: boolean }) {
           </div>
         )}
         {id === 'program' && <TransformOverlay rect={rect} />}
-        <ViewerEmpty id={id} />
+        <ViewerEmpty id={id} photo={photo} />
       </div>
-      <Scrubber id={id} />
-      {!compact && <TransportBar id={id} />}
+      {!photo && <Scrubber id={id} />}
+      {!compact && !photo && <TransportBar id={id} />}
     </div>
   );
 }
 
-function ViewerEmpty({ id }: { id: ViewerId }) {
+function ViewerEmpty({ id, photo }: { id: ViewerId; photo?: boolean }) {
   const hasSource = useEditor((s) => !!s.source.mediaId);
   const hasClips = useProject((p) => {
     const seq = p.activeSequenceId ? p.sequences[p.activeSequenceId] : null;
@@ -92,12 +93,12 @@ function ViewerEmpty({ id }: { id: ViewerId }) {
   if (id === 'source' ? hasSource : hasClips) return null;
   return (
     <div className="viewer-empty">
-      {id === 'source' ? 'Double-click a clip in Media to view it here' : 'Drag media to the timeline to start editing'}
+      {photo ? 'Add a layer from the Layers panel, or drop images on it' : id === 'source' ? 'Double-click a clip in Media to view it here' : 'Drag media to the timeline to start editing'}
     </div>
   );
 }
 
-function ViewerHeader({ id, view, setView, safe, setSafe }: { id: ViewerId; view: Partial<ViewState>; setView: (f: (v: Partial<ViewState>) => Partial<ViewState>) => void; safe: boolean; setSafe: (b: boolean) => void }) {
+function ViewerHeader({ id, view, setView, safe, setSafe, photo }: { id: ViewerId; view: Partial<ViewState>; setView: (f: (v: Partial<ViewState>) => Partial<ViewState>) => void; safe: boolean; setSafe: (b: boolean) => void; photo?: boolean }) {
   const name = useProject((p) => (id === 'program' ? (p.activeSequenceId ? p.sequences[p.activeSequenceId]?.name : null) : null));
   const srcName = useProject((p) => {
     const mid = useEditor.getState().source.mediaId;
@@ -115,11 +116,11 @@ function ViewerHeader({ id, view, setView, safe, setSafe }: { id: ViewerId; view
   const z = view.zoom ?? 0;
   return (
     <div className="panel-head">
-      <span className="panel-title">{id === 'source' ? 'Source' : 'Program'}</span>
-      <span className="panel-sub">{id === 'source' ? (srcName ?? '') : (name ?? '')}</span>
+      <span className="panel-title">{photo ? 'Canvas' : id === 'source' ? 'Source' : 'Program'}</span>
+      {!photo && <span className="panel-sub">{id === 'source' ? (srcName ?? '') : (name ?? '')}</span>}
       <span className="grow" />
       <Select value={zoomOpts.some((o) => o.value === z) ? z : -1} options={zoomOpts.some((o) => o.value === z) ? zoomOpts : [...zoomOpts, { value: -1, label: `${Math.round(z * 100)}%` }]} onChange={(v) => v >= 0 && setView((s) => ({ ...s, zoom: v, panX: 0, panY: 0 }))} title="Zoom" />
-      <Select
+      {!photo && <Select
         value={quality}
         title="Playback resolution"
         options={[
@@ -129,7 +130,7 @@ function ViewerHeader({ id, view, setView, safe, setSafe }: { id: ViewerId; view
           { value: 'quarter', label: '1/4' },
         ]}
         onChange={(v) => import('../state/settings').then((m) => m.setSettings({ previewQuality: v }))}
-      />
+      />}
       <IconButton
         icon="more"
         tip="View options"

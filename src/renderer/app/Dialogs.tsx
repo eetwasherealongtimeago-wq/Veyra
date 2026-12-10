@@ -13,11 +13,12 @@ import { autoRelink, relinkManually } from '../services/relink';
 import { exportPackage, sendToPeer } from '../services/share';
 import { gpuInfo, SOFTWARE_TIP } from '../services/gpu';
 import { baseName, MEDIA_FILTERS, dirName } from '../services/media';
-import { COMMANDS, keysFor, keyLabel, setCustomKeys, eventKey } from '../services/commands';
+import { COMMANDS, COMMAND_MAP, keysFor, keyLabel, setCustomKeys, eventKey, inMode } from '../services/commands';
 import { Modal, Button, Select, NumberField, Checkbox, Switch, Segmented, TextField, cx, Kbd } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Markdown } from '../ui/Markdown';
 import { ProjectList, useRecentProjects, useSyncedProjects, ago, type ProjectRow } from './ProjectList';
+import { CanvasDialog, ExportImageDialog } from './PhotoDialogs';
 import logo from '../assets/logo.svg';
 
 export function Dialogs() {
@@ -47,6 +48,10 @@ export function Dialogs() {
       return <AboutDialog close={close} />;
     case 'uninstall':
       return <UninstallDialog close={close} />;
+    case 'canvas':
+      return <CanvasDialog close={close} />;
+    case 'exportImage':
+      return <ExportImageDialog close={close} />;
     case 'export':
       return null;
   }
@@ -550,7 +555,8 @@ function ShortcutsTab() {
       if (e.key === 'Escape') return setRec(null);
       const k = eventKey(e);
       if (!k) return;
-      const clash = COMMANDS.find((c) => c.id !== rec && keysFor(c.id).includes(k));
+      const me = COMMAND_MAP.get(rec)!;
+      const clash = COMMANDS.find((c) => c.id !== rec && keysFor(c.id).includes(k) && (['video', 'photo'] as const).some((m) => inMode(c, m) && inMode(me, m)));
       setCustomKeys(rec, [k]);
       if (clash) {
         setCustomKeys(clash.id, keysFor(clash.id).filter((x) => x !== k));

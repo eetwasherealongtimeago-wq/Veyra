@@ -2,6 +2,8 @@
 
 ## 0.2.0
 
+- Photo mode (early): choose Photo on the start screen, or Open an image, for a layered picture instead of a timeline. Layers panel with image, text, color fill and adjustment layers, drag to reorder, show and hide, lock, blend mode and opacity; the inspector, color grade and effects work on the selected layer. Image, Export image saves PNG (keeps transparency), JPEG or WebP at 25 to 100% size. Canvas size and background (white, black, transparent or any color) can change at any time and undo.
+- Exported frames with transparency had their colors darkened (premultiplied alpha written as straight alpha). Pixels leaving the engine are now converted to straight alpha.
 - A start screen when Veyra opens: create a named project, open a project or package, or pick from recent and synced projects. File, Close project returns to it. Settings, General, On launch can reopen the last project instead.
 - Uninstall from Settings, General, optionally deleting settings, caches and version history. `install.sh --uninstall --purge` and `VEYRA_PURGE` do the same from a terminal.
 - Build and install from source with one command on macOS (`scripts/build-install.sh`) or Windows (`scripts/build-install.ps1`), no developer tools needed.

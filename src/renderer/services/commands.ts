@@ -9,6 +9,7 @@ import * as E from './edit';
 import { program, source, activeTransport } from './transport';
 import { newProject, openProject, closeProject, save, revealProject } from './session';
 import { importMedia, MEDIA_FILTERS } from './media';
+import * as P from './photo';
 import type { MenuItemSpec } from '@shared/ipc';
 
 export interface Command {
@@ -23,9 +24,21 @@ export interface Command {
   global?: boolean;
   /** Fires on repeat while held (e.g. arrow keys). */
   repeat?: boolean;
+  /** Only in photo projects. Commands without it work in video projects; see PHOTO_SHARED. */
+  mode?: 'photo';
 }
 
 export const isMac = navigator.platform.toLowerCase().includes('mac');
+export type Mode = 'video' | 'photo';
+export const currentMode = (): Mode => (store.state.mode === 'photo' ? 'photo' : 'video');
+/** Video commands that also make sense in a photo project; the rest (timeline, playback) stay out of its keys, menus and palette. */
+const PHOTO_SHARED = new Set(['file.new', 'file.open', 'file.projects', 'file.close', 'file.save', 'file.saveAs', 'file.history', 'file.share', 'file.reveal', 'app.settings', 'edit.undo', 'edit.redo', 'edit.deselect', 'view.palette', 'view.fullscreen', 'view.shortcuts', 'app.checkUpdates', 'app.about']);
+export const inMode = (c: Command, mode: Mode = currentMode()): boolean => (mode === 'photo' ? c.mode === 'photo' || PHOTO_SHARED.has(c.id) : c.mode !== 'photo');
+const hasLayer = () => !!P.selectedLayer();
+const hasLayers = () => {
+  const seq = store.state.activeSequenceId ? store.state.sequences[store.state.activeSequenceId] : null;
+  return !!seq && seq.videoTracks.length > 0;
+};
 const hasSeq = () => !!store.state.activeSequenceId;
 const hasSel = () => editor().selection.length > 0;
 const setTool = (tool: Tool) => () => useEditor.setState({ tool });
@@ -144,6 +157,23 @@ export const COMMANDS: Command[] = [
       useEditor.setState({ dialog: { kind: 'settings', tab: 'updates' } });
       void window.veyra.updater.check().catch(() => {}); // the Updates tab shows the result or the error
     } },
+  // Photo projects
+  { id: 'layer.addImage', label: 'Add image layer…', group: 'Layer', keys: ['Mod+I'], run: () => void P.addImageLayers(), mode: 'photo', global: true },
+  { id: 'layer.addText', label: 'Add text layer', group: 'Layer', keys: ['T'], run: P.addTextLayer, mode: 'photo' },
+  { id: 'layer.addFill', label: 'Add color fill layer', group: 'Layer', run: () => P.addFillLayer(), mode: 'photo' },
+  { id: 'layer.addAdjust', label: 'Add adjustment layer', group: 'Layer', run: P.addAdjustmentLayer, mode: 'photo' },
+  { id: 'layer.duplicate', label: 'Duplicate layer', group: 'Layer', keys: ['Mod+J'], run: P.duplicateSelectedLayer, enabled: hasLayer, mode: 'photo' },
+  { id: 'layer.delete', label: 'Delete layer', group: 'Layer', keys: ['Delete', 'Backspace'], run: P.deleteSelectedLayer, enabled: hasLayer, mode: 'photo' },
+  { id: 'layer.up', label: 'Move layer up', group: 'Layer', keys: ['Mod+]'], run: () => P.moveSelectedLayer(1), enabled: hasLayer, mode: 'photo' },
+  { id: 'layer.down', label: 'Move layer down', group: 'Layer', keys: ['Mod+['], run: () => P.moveSelectedLayer(-1), enabled: hasLayer, mode: 'photo' },
+  { id: 'layer.toggle', label: 'Show or hide layer', group: 'Layer', keys: ['Mod+Shift+H'], run: () => {
+      const l = P.selectedLayer();
+      if (l) P.setLayerVisible(l.track.id, l.track.muted);
+    }, enabled: hasLayer, mode: 'photo' },
+  { id: 'layer.selectUp', label: 'Select layer above', group: 'Layer', keys: ['Alt+]'], run: () => P.selectNeighbour(1), enabled: hasLayers, mode: 'photo' },
+  { id: 'layer.selectDown', label: 'Select layer below', group: 'Layer', keys: ['Alt+['], run: () => P.selectNeighbour(-1), enabled: hasLayers, mode: 'photo' },
+  { id: 'image.canvas', label: 'Canvas size and background…', group: 'Image', keys: ['Mod+Alt+C'], run: () => useEditor.setState({ dialog: { kind: 'canvas' } }), mode: 'photo', global: true },
+  { id: 'image.export', label: 'Export image…', group: 'Image', keys: ['Mod+Shift+E', 'Mod+M'], run: () => useEditor.setState({ dialog: { kind: 'exportImage' } }), mode: 'photo', global: true },
 ];
 
 function goMark(which: 'in' | 'out') {
@@ -176,11 +206,12 @@ const PRESET_OVERRIDES: Record<Settings['keymapPreset'], Record<string, string[]
 };
 
 /** Effective keys for each command: defaults ← preset ← user customizations. */
-export function keymap(): Map<string, string> {
+export function keymap(mode: Mode = currentMode()): Map<string, string> {
   const s = settings();
   const preset = PRESET_OVERRIDES[s.keymapPreset] ?? {};
   const out = new Map<string, string>();
   for (const c of COMMANDS) {
+    if (!inMode(c, mode)) continue;
     const keys = s.customKeys[c.id] ?? preset[c.id] ?? c.keys ?? [];
     for (const k of keys) if (!out.has(k)) out.set(k, c.id);
   }
@@ -188,8 +219,9 @@ export function keymap(): Map<string, string> {
 }
 
 export function keysFor(id: string): string[] {
+  const c = COMMAND_MAP.get(id);
   const out: string[] = [];
-  for (const [k, cid] of keymap()) if (cid === id) out.push(k);
+  for (const [k, cid] of keymap(c?.mode ?? (c && PHOTO_SHARED.has(id) ? currentMode() : 'video'))) if (cid === id) out.push(k);
   return out;
 }
 
@@ -246,7 +278,7 @@ function isTyping(t: EventTarget | null): boolean {
 
 export function runCommand(id: string): boolean {
   const c = COMMAND_MAP.get(id);
-  if (!c) return false;
+  if (!c || !inMode(c)) return false;
   if (c.enabled && !c.enabled()) return false;
   c.run();
   return true;
@@ -260,9 +292,10 @@ export function installShortcuts() {
     const combo = eventKey(e);
     if (!combo) return;
     const s = settings();
-    if (cachedFor !== s.customKeys || !cachedMap || (cachedMap as unknown as { p?: string }).p !== s.keymapPreset) {
+    const tag = `${s.keymapPreset}:${currentMode()}`;
+    if (cachedFor !== s.customKeys || !cachedMap || (cachedMap as unknown as { p?: string }).p !== tag) {
       cachedMap = keymap();
-      (cachedMap as unknown as { p?: string }).p = s.keymapPreset;
+      (cachedMap as unknown as { p?: string }).p = tag;
       cachedFor = s.customKeys;
     }
     const id = cachedMap.get(combo);
@@ -284,7 +317,17 @@ export function installShortcuts() {
 }
 
 /** Menu structure (custom title-bar menus on Windows/Linux, native menu on macOS). */
-export const MENUS: { label: string; items: (string | '-')[] }[] = [
+export type Menu = { label: string; items: (string | '-')[] };
+export const PHOTO_MENUS: Menu[] = [
+  { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'image.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
+  { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.deselect'] },
+  { label: 'Image', items: ['image.canvas', 'image.export'] },
+  { label: 'Layer', items: ['layer.addImage', 'layer.addText', 'layer.addFill', 'layer.addAdjust', '-', 'layer.duplicate', 'layer.delete', 'layer.toggle', '-', 'layer.up', 'layer.down', 'layer.selectUp', 'layer.selectDown'] },
+  { label: 'View', items: ['view.palette', 'view.fullscreen'] },
+  { label: 'Help', items: ['view.shortcuts', 'app.checkUpdates', 'app.about'] },
+];
+export const menusFor = (mode: Mode = currentMode()): Menu[] => (mode === 'photo' ? PHOTO_MENUS : MENUS);
+export const MENUS: Menu[] = [
   { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'file.import', 'file.importFolder', 'file.relink', '-', 'file.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
   { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInsert', 'edit.delete', 'edit.rippleDelete', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.split', 'edit.splitAll', 'edit.rippleStart', 'edit.rippleEnd', 'edit.link', 'edit.enable'] },
   { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'mark.matchFrame'] },
@@ -301,7 +344,7 @@ function accel(k: string): string | undefined {
 }
 
 export function nativeMenuSpec(): MenuItemSpec[] {
-  return MENUS.map((m) => ({
+  return menusFor().map((m) => ({
     label: m.label,
     type: 'submenu' as const,
     submenu: m.items.map((id) => {

@@ -132,7 +132,7 @@ function draw(c: HTMLCanvasElement, img: OffscreenCanvas, kind: ScopeKind) {
     g.moveTo(cx0, cy0 - r);
     g.lineTo(cx0, cy0 + r);
     g.stroke();
-    // 75% colour targets (Rec.709) and the skin tone line
+    // 75% color targets (Rec.709) and the skin tone line
     const targets: [string, number, number, number][] = [
       ['R', 1, 0, 0],
       ['Mg', 1, 0, 1],

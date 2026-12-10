@@ -1,7 +1,7 @@
 /*
  * Veyra design tokens.
  * Greys are true neutrals (R=G=B): the interface must never tint the picture a
- * colorist is judging. Colour appears only where it carries meaning.
+ * colorist is judging. Color appears only where it carries meaning.
  */
 :root {
   --gap: #151515;
@@ -33,7 +33,7 @@
   --error: #ec5b56;
   --info: #6fa8ff;
 
-  /* clip / label colours (muted so a timeline full of them stays calm) */
+  /* clip / label colors (muted so a timeline full of them stays calm) */
   --clip-video: #3d6688;
   --clip-audio: #357556;
   --clip-title: #6f5896;

@@ -300,7 +300,7 @@ export function Slider({ value, min, max, onChange, defaultValue, step, classNam
   );
 }
 
-/** Colour picker showing hex. Picking a colour keeps the current alpha, or makes a transparent colour opaque. */
+/** Color picker showing hex. Picking a color keeps the current alpha, or makes a transparent color opaque. */
 export function ColorField({ value, onChange, title }: { value: string; onChange: (v: string) => void; title?: string }) {
   const c = parseColor(value) ?? { r: 0, g: 0, b: 0, a: 1 };
   const hex = toHex(c);

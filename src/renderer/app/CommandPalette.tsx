@@ -1,6 +1,6 @@
 /** Command palette: type to run any command; shows its shortcut. */
 import { useEffect, useMemo, useState } from 'react';
-import { COMMANDS, keysFor, runCommand } from '../services/commands';
+import { COMMANDS, inMode, keysFor, runCommand } from '../services/commands';
 import { Kbd, cx } from '../ui/controls';
 import { createPortal } from 'react-dom';
 
@@ -30,7 +30,7 @@ export function CommandPalette() {
   }, []);
   const list = useMemo(
     () =>
-      COMMANDS.filter((c) => c.id !== 'view.palette')
+      COMMANDS.filter((c) => c.id !== 'view.palette' && inMode(c))
         .map((c) => ({ c, s: score(`${c.group} ${c.label}`, q.toLowerCase()) + score(c.label, q.toLowerCase()) }))
         .filter((x) => x.s > 0 && (!x.c.enabled || x.c.enabled()))
         .sort((a, b) => b.s - a.s)

@@ -4,6 +4,7 @@
  */
 import { applyPatches, type Patch } from 'immer';
 import { createProject } from '@core/factory';
+import { createPhotoProject, TRANSPARENT } from '@core/photo';
 import type { Project } from '@core/model';
 import { parseProject, serializeProject, ProjectFormatError } from '@core/serialize';
 import type { RecoveryCandidate } from '@shared/ipc';
@@ -176,6 +177,40 @@ function showHome(p: Project) {
   adopt(p, null);
   homeProject = store.state;
   useEditor.setState({ home: true });
+}
+
+/** A new photo document (see core/photo.ts). */
+export async function newPhotoProject(name: string, width: number, height: number, background: string): Promise<boolean> {
+  if (!(await confirmDiscard('creating a new photo'))) return false;
+  await closeJournal();
+  diskHash = null;
+  adopt(createPhotoProject(name, width, height, background), null);
+  return true;
+}
+
+/** Start a photo document from an image: the canvas takes the image's size and the image becomes its first layer. */
+export async function openImageAsPhoto(path?: string) {
+  if (!path) {
+    const { IMAGE_FILTERS } = await import('./photo');
+    [path] = await window.veyra.dialog.openFiles({ title: 'Open image', filters: IMAGE_FILTERS });
+    if (!path) return;
+  }
+  let info;
+  try {
+    info = await (await import('./media')).inspect(path);
+  } catch (e) {
+    toast(`Couldn't open ${baseName(path)}: ${(e as Error).message}`, 'error');
+    return;
+  }
+  if (info.kind !== 'image' || !info.video) {
+    toast(`${baseName(path)} isn't an image Veyra can open. Try PNG, JPEG, WebP, TIFF, HEIC or PSD.`, 'error');
+    return;
+  }
+  const name = baseName(path).replace(/\.[^.]+$/, '');
+  if (!(await newPhotoProject(name, info.video.width, info.video.height, TRANSPARENT))) return;
+  const { addImageLayers } = await import('./photo');
+  await addImageLayers([path]);
+  store.markSaved(); // nothing to save yet: the picture is just the image
 }
 
 export async function newProject(name = 'Untitled Project') {

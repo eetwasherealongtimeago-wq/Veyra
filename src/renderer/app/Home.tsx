@@ -2,14 +2,18 @@
 import { useEffect, useState } from 'react';
 import { useEditor } from '../state/editor';
 import { useSettings } from '../state/settings';
-import { newProject, openProject } from '../services/session';
+import { newPhotoProject, newProject, openImageAsPhoto, openProject } from '../services/session';
 import { keysFor } from '../services/commands';
-import { Button, Kbd } from '../ui/controls';
+import { Button, Kbd, Segmented } from '../ui/controls';
+import { BackgroundPicker, SizePicker } from './PhotoDialogs';
 import { ProjectList, useRecentProjects, useSyncedProjects } from './ProjectList';
 import logo from '../assets/logo.svg';
 
 export function Home() {
   const [name, setName] = useState('');
+  const [mode, setMode] = useState<'video' | 'photo'>('video');
+  const [size, setSize] = useState({ w: 1920, h: 1080 });
+  const [bg, setBg] = useState('#ffffff');
   const [version, setVersion] = useState('');
   const [recent, removeRecent] = useRecentProjects();
   const sync = useSettings((s) => s.syncFolder);
@@ -17,7 +21,7 @@ export function Home() {
   useEffect(() => {
     void window.veyra.app.info().then((i) => setVersion(i.version));
   }, []);
-  const create = () => void newProject(name.trim() || undefined);
+  const create = () => void (mode === 'photo' ? newPhotoProject(name.trim() || 'Untitled Image', size.w, size.h, bg) : newProject(name.trim() || undefined));
   const openKey = keysFor('file.open')[0];
   return (
     <div className="home">
@@ -30,12 +34,21 @@ export function Home() {
         <label className="home-label" htmlFor="home-project-name">
           New project
         </label>
+        <Segmented<'video' | 'photo'>
+          className="home-mode"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'video', label: 'Video', icon: 'film', tip: 'Edit footage on a timeline' },
+            { value: 'photo', label: 'Photo', icon: 'image', tip: 'Edit a picture in layers' },
+          ]}
+        />
         <div className="home-row">
           <input
             id="home-project-name"
             className="field grow"
             value={name}
-            placeholder="Untitled Project"
+            placeholder={mode === 'photo' ? 'Untitled Image' : 'Untitled Project'}
             spellCheck={false}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
@@ -46,6 +59,12 @@ export function Home() {
             Create
           </Button>
         </div>
+        {mode === 'photo' && (
+          <div className="home-photo">
+            <SizePicker width={size.w} height={size.h} onChange={(w, h) => setSize({ w, h })} />
+            <BackgroundPicker value={bg} onChange={setBg} />
+          </div>
+        )}
         <label className="home-label">Open</label>
         <div className="home-row">
           <Button icon="folderOpen" className="grow" onClick={() => void openProject()}>
@@ -53,6 +72,13 @@ export function Home() {
           </Button>
           {openKey && <Kbd k={openKey} />}
         </div>
+        {mode === 'photo' && (
+          <div className="home-row">
+            <Button icon="image" className="grow" onClick={() => void openImageAsPhoto()}>
+              Open an image…
+            </Button>
+          </div>
+        )}
         <p className="form-help">Projects are .veyra files you keep wherever you like. A .veyrapack is a project packed with its media, made with Share and transfer.</p>
         <span className="grow" />
         <Button variant="ghost" icon="settings" className="home-settings" onClick={() => useEditor.setState({ dialog: { kind: 'settings' } })}>

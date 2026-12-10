@@ -18,6 +18,7 @@ Electron video editor (Windows, macOS). GPL-3.0. No server: accounts, telemetry 
 - `src/core`: pure model. Time in flicks (`time.ts`), timeline edits (`timeline.ts`), undo via Immer patches (`history.ts`), effects and params, project serialization.
 - `src/engine`: renderer-side media engine. WebGL2 render worker per viewer (`render/`, `gl/`), WebCodecs decode (`decode/`), Web Audio graph (`audio/`), export worker (WebCodecs or FFmpeg pipe), analysis.
 - `src/renderer`: React UI. `app/` shell and dialogs, `panels/` (timeline is canvas), `services/` (commands, session/journal, export, share, updates), `state/` (Zustand), `ui/` controls.
+- Photo mode: a project with `mode: 'photo'` is one sequence named Canvas whose video tracks are layers (top track = top layer, one clip each, `core/photo.ts`). `App.tsx` swaps in `PhotoWorkspace` (`panels/Layers.tsx`, a still `Viewer`); commands carry `mode: 'photo'` and `inMode()` decides which keys, menus and palette entries apply. Research and plan: `docs/research/photo.md`.
 - `src/main`: Electron main. `services/` register IPC in `registry.ts`: project (atomic save, conflict check), media (ffprobe/ffmpeg jobs), package (`.veyrapack` tar + sha256 manifest), share (LAN discovery/transfer, GitHub sync), updater (+ `update-helpers.ts` swap scripts). `protocols.ts` serves `veyra-media://` and `veyra-app://` with COOP/COEP.
 - `src/shared`: IPC types, semver. `src/preload`: the `window.veyra` bridge.
 - `docs/research/`: competitor and technology research behind design decisions.

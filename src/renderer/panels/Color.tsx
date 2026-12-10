@@ -204,7 +204,7 @@ function NodeList({ clip, nodes, current, onSelect }: { clip: Clip; nodes: Grade
 }
 
 // Wheel directions follow the vectorscope (R ≈ 103°, G ≈ 241°, B ≈ 347°) so a push
-// towards a colour on the wheel moves the trace towards it on the scope.
+// towards a color on the wheel moves the trace towards it on the scope.
 const DIRS: [number, number][] = [103, 241, 347].map((deg) => [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)]);
 const RANGE = 0.3;
 function puckToRgb(x: number, y: number): [number, number, number] {

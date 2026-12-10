@@ -309,7 +309,7 @@ export interface Clip {
   linkId?: string;
   mediaId?: string;
   sequenceId?: string;
-  /** Solid colour for 'color' clips. */
+  /** Solid color for 'color' clips. */
   color?: string;
   text?: TextStyle;
   video?: VideoProps;
@@ -379,7 +379,7 @@ export interface SequenceSettings {
   sampleRate: number;
   audioChannels: number;
   pixelAspect: number;
-  /** Working colour space for the timeline. */
+  /** Working color space for the timeline. */
   colorSpace: 'rec709' | 'rec2020-pq' | 'rec2020-hlg' | 'srgb' | 'p3';
   background: string;
 }
@@ -433,4 +433,6 @@ export interface Project {
   activeSequenceId: string | null;
   /** Free-form per-project UI state persisted with the project but excluded from undo. */
   view: Record<string, unknown>;
+  /** 'photo' for an image document (see photo.ts); absent for video projects. */
+  mode?: 'video' | 'photo';
 }

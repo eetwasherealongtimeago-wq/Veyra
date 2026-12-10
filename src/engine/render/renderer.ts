@@ -88,6 +88,7 @@ export class Renderer {
     this.pool = new TargetPool(gl);
     const mk = (name: string, fs: string, vs = VERT_FULLSCREEN) => (this.P[name] = compile(gl, vs, fs, name));
     mk('copy', S.FS_COPY);
+    mk('straight', S.FS_STRAIGHT);
     mk('import', S.FS_IMPORT);
     mk('solid', S.FS_SOLID);
     mk('layer', S.FS_LAYER);
@@ -449,7 +450,7 @@ export class Renderer {
       h = tgt.height;
     } else return null;
     if (!tgt) return null;
-    // colour grade
+    // color grade
     if (clip.video?.grade?.enabled) {
       for (const node of clip.video.grade.nodes) {
         if (!node.enabled) continue;
@@ -1056,10 +1057,10 @@ export class Renderer {
   /** Read a target back as straight-alpha RGBA8 (top row first). */
   readPixels(src: Target, out?: Uint8Array): Uint8Array {
     const gl = this.gl;
-    // convert float premultiplied → 8-bit via an RGBA8 target (unpremultiply in shader not needed for opaque output)
+    // float premultiplied → 8-bit straight alpha via an RGBA8 target; ImageData, PNG and FFmpeg's rgba all expect straight alpha
     const tmp = new Target(gl, src.width, src.height, false);
     tmp.bind();
-    const p = this.use('copy');
+    const p = this.use('straight');
     this.bindTex(p, 'u_src', src.tex, 0);
     this.draw();
     const buf = out ?? new Uint8Array(src.width * src.height * 4);

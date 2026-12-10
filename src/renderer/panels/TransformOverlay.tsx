@@ -109,6 +109,8 @@ function useTarget(): { seq: Sequence; clip: Clip; geo: Geometry; lt: number } |
   const video = selection.map((id) => seq.clips[id]).filter((c): c is Clip => !!c?.video);
   if (video.length !== 1) return null;
   const clip = video[0];
+  const track = seq.videoTracks.find((t) => t.id === clip.trackId);
+  if (track?.locked || track?.muted) return null; // locked or hidden: nothing to drag
   if (playhead < clip.start || playhead >= clipEnd(clip)) return null;
   const lt = playhead - clip.start;
   const geo = geometry(project, seq, clip, lt);

@@ -32,6 +32,12 @@ ${COMMON}
 uniform sampler2D u_src;
 void main() { o = texture(u_src, v_uv); }`;
 
+/** Premultiplied → straight alpha, for pixels leaving the engine (PNG, ImageData, FFmpeg rgba). */
+export const FS_STRAIGHT = `#version 300 es
+${COMMON}
+uniform sampler2D u_src;
+void main() { o = unpremul(texture(u_src, v_uv)); }`;
+
 /** Upload conversion: straight-alpha source → premultiplied, optional flip for canvas/image sources. */
 export const FS_IMPORT = `#version 300 es
 ${COMMON}
@@ -124,7 +130,7 @@ void main() {
   o = vec4(rgb, s.a + b.a * (1.0 - s.a));
 }`;
 
-/** One colour-grade node. */
+/** One color-grade node. */
 export const FS_GRADE = `#version 300 es
 ${COMMON}
 uniform sampler2D u_src;
@@ -298,7 +304,7 @@ void main() {
   } else if (u_kind == 5) { // posterize: a.x levels
     float lv = max(2.0, u_a.x);
     c = floor(c * lv) / (lv - 1.0);
-  } else if (u_kind == 6) { // tint: b.rgb black colour, c.rgb white colour, a.x amount
+  } else if (u_kind == 6) { // tint: b.rgb black color, c.rgb white color, a.x amount
     float l = luma(c);
     c = mix(c, mix(u_b.rgb, u_c.rgb, l), u_a.x / 100.0);
   } else if (u_kind == 7) { // levels: a = inBlack, inWhite, gamma, _ ; b = outBlack, outWhite
@@ -311,7 +317,7 @@ void main() {
     float d = length(q) * 1.4142;
     float v = smoothstep(u_a.y, u_a.y + max(u_a.z, 1e-3), d);
     c = u_a.x >= 0.0 ? c * (1.0 - v * u_a.x / 100.0) : mix(c, vec3(1.0), v * -u_a.x / 100.0);
-  } else if (u_kind == 9) { // chroma key: b.rgb key colour, a.x similarity, a.y smoothness, a.z spill
+  } else if (u_kind == 9) { // chroma key: b.rgb key color, a.x similarity, a.y smoothness, a.z spill
     vec3 ycc = mat3(0.2126, -0.1146, 0.5, 0.7152, -0.3854, -0.4542, 0.0722, 0.5, -0.0458) * c;
     vec3 kcc = mat3(0.2126, -0.1146, 0.5, 0.7152, -0.3854, -0.4542, 0.0722, 0.5, -0.0458) * u_b.rgb;
     float d = distance(ycc.yz, kcc.yz);
@@ -327,7 +333,7 @@ void main() {
     float l = luma(c);
     float k = smoothstep(u_a.x - u_a.y, u_a.x + u_a.y + 1e-4, l);
     a *= u_a.z > 0.5 ? 1.0 - k : k;
-  } else if (u_kind == 11) { // grain: a.x amount, a.y size, a.z colour(0..1)
+  } else if (u_kind == 11) { // grain: a.x amount, a.y size, a.z color(0..1)
     vec2 g = floor(v_uv * u_size / max(u_a.y, 1.0));
     float t = floor(u_time * 24.0);
     float n = hash(g + t) - 0.5;
@@ -339,7 +345,7 @@ void main() {
     vec2 d = min(v_uv, 1.0 - v_uv) * u_size;
     float f = max(u_a.x, 1.0);
     a *= smoothstep(0.0, f, min(d.x, d.y));
-  } else if (u_kind == 14) { // colour balance shadows/mids/highlights: a=shadows rgb, b=mids, c=highlights
+  } else if (u_kind == 14) { // color balance shadows/mids/highlights: a=shadows rgb, b=mids, c=highlights
     float l = luma(c);
     float ws = 1.0 - smoothstep(0.0, 0.5, l);
     float wh = smoothstep(0.5, 1.0, l);
@@ -350,7 +356,7 @@ void main() {
     c = mix(c, s, u_a.x / 100.0);
   } else if (u_kind == 16) { // threshold: a.x level
     c = vec3(step(u_a.x, luma(c)));
-  } else if (u_kind == 17) { // fill colour: b.rgba colour, a.x amount (keeps alpha)
+  } else if (u_kind == 17) { // fill color: b.rgba color, a.x amount (keeps alpha)
     c = mix(c, u_b.rgb, u_a.x / 100.0);
   }
   o = vec4(c * a, a);
@@ -452,7 +458,7 @@ void main() {
   vec4 a = texture(u_from, v_uv);
   vec4 b = texture(u_to, v_uv);
   if (u_kind == 0) { o = mix(a, b, p); return; }                               // dissolve
-  if (u_kind == 1) {                                                             // dip to colour
+  if (u_kind == 1) {                                                             // dip to color
     vec4 col = vec4(u_color.rgb, 1.0);
     o = p < 0.5 ? mix(a, col, p * 2.0) : mix(col, b, (p - 0.5) * 2.0);
     return;

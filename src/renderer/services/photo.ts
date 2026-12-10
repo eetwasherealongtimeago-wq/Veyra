@@ -1,0 +1,156 @@
+/** Photo mode actions: layers on the canvas, and exporting the picture. */
+import { addLayer, canvas, duplicateLayer, layerOfClip, layers, moveLayer, moveLayerTo, removeLayer, renameLayer, TRANSPARENT, type Layer, type NewLayer } from '@core/photo';
+import { actSeq, store } from '../state/project';
+import { editor, toast, useEditor } from '../state/editor';
+import { baseName, IMAGE_EXT, importMedia } from './media';
+
+export const IMAGE_FILTERS = [{ name: 'Images', extensions: IMAGE_EXT }];
+
+export function selectedLayer(): Layer | null {
+  const seq = canvas(store.state);
+  const id = editor().selection[0];
+  return seq && id ? layerOfClip(seq, id) : null;
+}
+
+function select(clipId: string | null) {
+  useEditor.setState({ selection: clipId ? [clipId] : [], selectedTransition: null, focus: 'program' });
+}
+
+function add(label: string, spec: NewLayer) {
+  let id: string | null = null;
+  actSeq(label, (s) => {
+    id = addLayer(s, spec, selectedLayer()?.track.id);
+  });
+  select(id);
+}
+
+export const addTextLayer = () => add('Add text layer', { kind: 'text', text: 'Text' });
+export const addFillLayer = (color = '#ffffff') => add('Add color fill', { kind: 'fill', color });
+export const addAdjustmentLayer = () => add('Add adjustment layer', { kind: 'adjustment' });
+
+/** Add images as layers above the selected one (asks for files when none are given). */
+export async function addImageLayers(paths?: string[]): Promise<void> {
+  if (!paths) paths = await window.veyra.dialog.openFiles({ title: 'Add image', filters: IMAGE_FILTERS, multi: true });
+  if (!paths.length) return;
+  await importMedia(paths);
+  const seq = canvas(store.state);
+  if (!seq) return;
+  const byPath = new Map(Object.values(store.state.media).map((m) => [m.path, m]));
+  const images = paths.map((p) => byPath.get(p)).filter((m) => m?.kind === 'image');
+  const skipped = paths.filter((p) => byPath.get(p)?.kind !== 'image');
+  if (skipped.length) toast(`${baseName(skipped[0])}${skipped.length > 1 ? ` and ${skipped.length - 1} more` : ''} ${skipped.length > 1 ? "aren't images" : "isn't an image"}, so ${skipped.length > 1 ? 'they were' : 'it was'} not added.`, 'warn');
+  if (!images.length) return;
+  let id: string | null = null;
+  actSeq(images.length > 1 ? 'Add image layers' : 'Add image layer', (s) => {
+    let above = selectedLayer()?.track.id ?? null;
+    for (const m of images) {
+      id = addLayer(s, { kind: 'image', media: m!, canvasW: s.settings.width, canvasH: s.settings.height }, above);
+      above = s.clips[id].trackId;
+    }
+  });
+  select(id);
+}
+
+export function deleteSelectedLayer() {
+  const l = selectedLayer();
+  if (!l) return;
+  const list = layers(canvas(store.state)!);
+  const i = list.findIndex((x) => x.track.id === l.track.id);
+  actSeq('Delete layer', (s) => removeLayer(s, l.track.id));
+  const rest = layers(canvas(store.state)!);
+  select(rest[Math.min(i, rest.length - 1)]?.clip?.id ?? null);
+}
+
+export function duplicateSelectedLayer() {
+  const l = selectedLayer();
+  if (!l) return;
+  let id: string | null = null;
+  actSeq('Duplicate layer', (s) => {
+    id = duplicateLayer(s, l.track.id);
+  });
+  select(id);
+}
+
+/** Select the layer above (1) or below (-1) the selected one; with none selected, the top layer. */
+export function selectNeighbour(dir: 1 | -1) {
+  const seq = canvas(store.state);
+  if (!seq) return;
+  const list = layers(seq).filter((l) => l.clip);
+  const cur = selectedLayer();
+  const i = cur ? list.findIndex((l) => l.track.id === cur.track.id) : -1;
+  const next = i < 0 ? list[0] : list[Math.min(list.length - 1, Math.max(0, i - dir))];
+  if (next?.clip) select(next.clip.id);
+}
+
+export function moveSelectedLayer(dir: 1 | -1) {
+  const l = selectedLayer();
+  if (l) actSeq(dir > 0 ? 'Move layer up' : 'Move layer down', (s) => moveLayer(s, l.track.id, dir));
+}
+
+export function moveLayerToIndex(trackId: string, index: number) {
+  actSeq('Move layer', (s) => moveLayerTo(s, trackId, index));
+}
+
+export function setLayerVisible(trackId: string, visible: boolean) {
+  actSeq(visible ? 'Show layer' : 'Hide layer', (s) => {
+    const t = s.videoTracks.find((x) => x.id === trackId);
+    if (t) t.muted = !visible;
+  });
+}
+
+export function setLayerLocked(trackId: string, locked: boolean) {
+  actSeq(locked ? 'Lock layer' : 'Unlock layer', (s) => {
+    const t = s.videoTracks.find((x) => x.id === trackId);
+    if (t) t.locked = locked;
+  });
+}
+
+export function renameLayerTo(trackId: string, name: string) {
+  actSeq('Rename layer', (s) => renameLayer(s, trackId, name));
+}
+
+export type ImageFormat = 'png' | 'jpeg' | 'webp';
+export const FORMATS: { value: ImageFormat; label: string; ext: string; mime: string; lossy: boolean; alpha: boolean }[] = [
+  { value: 'png', label: 'PNG', ext: 'png', mime: 'image/png', lossy: false, alpha: true },
+  { value: 'jpeg', label: 'JPEG', ext: 'jpg', mime: 'image/jpeg', lossy: true, alpha: false },
+  { value: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', lossy: true, alpha: true },
+];
+
+/** Render the canvas at `scale` (at most 1), encode it and write it where the user chooses. */
+export async function exportImage(opts: { format: ImageFormat; quality: number; scale: number }): Promise<string | null> {
+  const seq = canvas(store.state);
+  if (!seq) return null;
+  const f = FORMATS.find((x) => x.value === opts.format)!;
+  const path = await window.veyra.dialog.saveFile({ title: 'Export image', defaultPath: `${store.state.name}.${f.ext}`, filters: [{ name: f.label, extensions: [f.ext] }] });
+  if (!path) return null;
+  const { viewerEngine } = await import('../panels/Viewer');
+  const engine = viewerEngine('program');
+  if (!engine) {
+    toast("Couldn't export: the canvas isn't showing. Open the photo and try again.", 'error');
+    return null;
+  }
+  const width = Math.max(1, Math.round(seq.settings.width * Math.min(1, opts.scale)));
+  const bitmap = await engine.grab(0, width, seq.id);
+  if (!bitmap) {
+    toast("Couldn't export: the canvas couldn't be rendered. Check that every image layer's file is still there.", 'error');
+    return null;
+  }
+  const out = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const g = out.getContext('2d')!;
+  // JPEG has no transparency: transparent areas become white, as in other editors.
+  if (!f.alpha && seq.settings.background === TRANSPARENT) {
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, out.width, out.height);
+  }
+  g.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const blob = await out.convertToBlob({ type: f.mime, quality: f.lossy ? opts.quality / 100 : undefined });
+  try {
+    await window.veyra.fs.writeBinary(path, new Uint8Array(await blob.arrayBuffer()));
+  } catch (e) {
+    toast(`Couldn't write ${baseName(path)}: ${(e as Error).message}`, 'error');
+    return null;
+  }
+  toast(`Exported ${baseName(path)}, ${out.width} × ${out.height}`, 'ok', { label: 'Show', run: () => void window.veyra.app.showItemInFolder(path) });
+  return path;
+}

@@ -1,5 +1,5 @@
 /**
- * Colour strings as stored in projects: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba(),
+ * Color strings as stored in projects: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb()/rgba(),
  * 'transparent' or ''. The UI shows and writes hex; alpha travels in the last two digits.
  */
 export interface RGBA {
@@ -11,7 +11,7 @@ export interface RGBA {
   a: number;
 }
 
-/** Parse a stored colour; empty and 'transparent' are fully transparent black, unknown text is null. */
+/** Parse a stored color; empty and 'transparent' are fully transparent black, unknown text is null. */
 export function parseColor(s: string | null | undefined): RGBA | null {
   const v = (s ?? '').trim().toLowerCase();
   if (v === '' || v === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
@@ -39,7 +39,7 @@ export function toHex({ r, g, b, a }: RGBA): string {
   return `#${h(r)}${h(g)}${h(b)}${a >= 1 ? '' : h(a * 255)}`;
 }
 
-/** Whether drawing this colour would show anything. Unrecognised text counts as visible. */
+/** Whether drawing this color would show anything. Unrecognised text counts as visible. */
 export function isVisibleColor(s: string | null | undefined): boolean {
   return (parseColor(s)?.a ?? 1) > 0;
 }

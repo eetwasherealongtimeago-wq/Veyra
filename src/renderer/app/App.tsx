@@ -3,7 +3,7 @@ import { useEffect, useState, lazy, Suspense } from 'react';
 import { useEditor, dismissToast, type Layout } from '../state/editor';
 import { useProject, store } from '../state/project';
 import { useSettings, setSettings } from '../state/settings';
-import { COMMAND_MAP, MENUS, isMac, keysFor, runCommand, nativeMenuSpec } from '../services/commands';
+import { COMMAND_MAP, menusFor, isMac, keysFor, runCommand, nativeMenuSpec } from '../services/commands';
 import { MenuHost, TooltipHost, Split, IconButton, showMenu, cx, type MenuItem } from '../ui/controls';
 import { gpuInfo, SOFTWARE_TIP } from '../services/gpu';
 import { Icon } from '../ui/Icon';
@@ -15,6 +15,7 @@ import { Meters } from '../panels/Meters';
 import { Dialogs } from './Dialogs';
 import { CommandPalette } from './CommandPalette';
 import { Home } from './Home';
+import { LayersPanel } from '../panels/Layers';
 import logo from '../assets/logo.svg';
 
 const ColorPanel = lazy(() => import('../panels/Color').then((m) => ({ default: m.ColorPanel })));
@@ -26,6 +27,7 @@ const ExportQueue = lazy(() => import('../panels/Export').then((m) => ({ default
 export function App() {
   const layout = useEditor((s) => s.layout);
   const home = useEditor((s) => s.home);
+  const photo = useProject((p) => p.mode === 'photo');
   useEffect(() => {
     // keep the native macOS menu in sync with checked/enabled state
     if (!isMac) return;
@@ -50,7 +52,7 @@ export function App() {
   return (
     <div className={cx('app', isMac && 'mac')}>
       <TitleBar />
-      <main className="workspace">{home ? <Home /> : <Workspace layout={layout} />}</main>
+      <main className="workspace">{home ? <Home /> : photo ? <PhotoWorkspace /> : <Workspace layout={layout} />}</main>
       {!home && <StatusBar />}
       <Toasts />
       <Dialogs />
@@ -72,6 +74,24 @@ function useSizes(key: string, def: number[]): [number[], (s: number[]) => void]
       setSettings({ layoutSizes: { ...useSettings.getState().layoutSizes, [key]: s } });
     },
   ];
+}
+
+/** Photo projects: layers, canvas and layer settings side by side, with color across the bottom. */
+function PhotoWorkspace() {
+  const [rows, setRows] = useSizes('photo:rows', [0.66, 0.34]);
+  const [cols, setCols] = useSizes('photo:cols', [0.2, 0.56, 0.24]);
+  return (
+    <Split dir="col" sizes={rows} onSizes={setRows} min={160}>
+      <Split dir="row" sizes={cols} onSizes={setCols} min={220}>
+        <LayersPanel />
+        <Viewer id="program" photo />
+        <Inspector />
+      </Split>
+      <Suspense fallback={<div className="panel" />}>
+        <ColorPanel />
+      </Suspense>
+    </Split>
+  );
 }
 
 function Workspace({ layout }: { layout: Layout }) {
@@ -164,6 +184,8 @@ function TitleBar() {
   const saveState = useEditor((s) => s.saveState);
   const path = useEditor((s) => s.projectPath);
   const home = useEditor((s) => s.home);
+  const photo = useProject((p) => p.mode === 'photo');
+  const MENUS = menusFor(photo ? 'photo' : 'video');
   const [openMenu, setOpenMenu] = useState<number | null>(null);
   const openAt = (i: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
@@ -208,13 +230,13 @@ function TitleBar() {
       </div>
       {!home && (
         <>
-          <nav className="tb-layouts" aria-label="Layouts">
+          {!photo && <nav className="tb-layouts" aria-label="Layouts">
             {LAYOUTS.map((l) => (
               <button key={l.value} type="button" className={cx(layout === l.value && 'on')} data-tip={`${l.label} layout\u0000${keysFor(l.cmd)[0] ?? ''}`} onClick={() => useEditor.setState({ layout: l.value })}>
                 {l.label}
               </button>
             ))}
-          </nav>
+          </nav>}
           <IconButton icon="share" tip="Share and transfer" onClick={() => useEditor.setState({ dialog: { kind: 'share' } })} />
         </>
       )}
@@ -228,6 +250,7 @@ function StatusBar() {
   const jobs = useEditor((s) => s.jobs);
   const lastSaved = useEditor((s) => s.lastSavedAt);
   const seq = useProject((p) => (p.activeSequenceId ? p.sequences[p.activeSequenceId]?.settings : null));
+  const photo = useProject((p) => p.mode === 'photo');
   const [stats, setStats] = useState<{ fps: number; dropped: number; scale: number; playing: boolean } | null>(null);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -299,7 +322,8 @@ function StatusBar() {
       )}
       {seq && (
         <span className="sb-item tnum">
-          {seq.width}×{seq.height}, {(seq.frameRate.num / seq.frameRate.den).toFixed(seq.frameRate.den === 1 ? 0 : 3)} fps
+          {seq.width}×{seq.height}
+          {photo ? ' px' : `, ${(seq.frameRate.num / seq.frameRate.den).toFixed(seq.frameRate.den === 1 ? 0 : 3)} fps`}
         </span>
       )}
       {gpuInfo().software && (

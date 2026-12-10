@@ -44,6 +44,8 @@ export type Dialog =
   | { kind: 'recovery'; candidates: RecoveryCandidate[] }
   | { kind: 'share' }
   | { kind: 'uninstall' }
+  | { kind: 'canvas' }
+  | { kind: 'exportImage' }
   | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }

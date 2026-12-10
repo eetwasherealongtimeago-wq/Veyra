@@ -5,6 +5,7 @@ import type { Clip, Effect, MediaItem, Param, Sequence, TextStyle, Transition, B
 import { EFFECTS, EFFECT_MAP, BLEND_MODES, TRANSITIONS, type ParamSpec } from '@core/effects';
 import { createEffect } from '@core/effects';
 import { isVisibleColor, parseColor, toHex } from '@core/color';
+import { renameLayer } from '@core/photo';
 import { evalParam, evalAny, isAnimated, setParamAt, toggleAnimation, removeKeyAt } from '@core/params';
 import { FLICKS, formatTimecode, frameDuration, rateLabel, formatDuration, type Time } from '@core/time';
 import { fixTransitions, clipEnd } from '@core/timeline';
@@ -191,6 +192,7 @@ function ParamField({ seq, clip, ids, acc, label, min, max, step = 1, unit, def,
 }
 
 function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; primary: Clip }) {
+  const photo = useProject((p) => p.mode === 'photo');
   const media = useProject((p) => (primary.mediaId ? p.media[primary.mediaId] : undefined));
   const isVideo = !!primary.video;
   const vIds = clips.filter((c) => c.video).map((c) => c.id);
@@ -210,14 +212,24 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
               e.stopPropagation();
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
             }}
-            onBlur={(e) => e.target.value.trim() && e.target.value !== primary.name && actSeq('Rename clip', (s) => {
+            onBlur={(e) => e.target.value.trim() && e.target.value !== primary.name && (photo ? actSeq('Rename layer', (s) => renameLayer(s, primary.trackId, e.target.value)) : actSeq('Rename clip', (s) => {
               for (const c of clips) s.clips[c.id].name = e.target.value.trim();
-            })}
+            }))}
           />
           <div className="insp-meta tnum">
-            Starts {formatTimecode(primary.start, seq.settings.frameRate)}, length {formatTimecode(primary.duration, seq.settings.frameRate)}
-            {media && `, ${baseName(media.path)}`}
-            {clips.length === 2 && ', video and audio linked'}
+            {photo ? (
+              <>
+                {primary.type === 'text' ? 'Text layer' : primary.type === 'color' ? 'Color fill layer' : primary.type === 'adjustment' ? 'Adjustment layer' : 'Image layer'}
+                {media?.video && `, ${media.video.width}×${media.video.height}`}
+                {media && `, ${baseName(media.path)}`}
+              </>
+            ) : (
+              <>
+                Starts {formatTimecode(primary.start, seq.settings.frameRate)}, length {formatTimecode(primary.duration, seq.settings.frameRate)}
+                {media && `, ${baseName(media.path)}`}
+                {clips.length === 2 && ', video and audio linked'}
+              </>
+            )}
           </div>
         </div>
       )}
@@ -262,7 +274,7 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
           </Row>
         </Section>
       )}
-      {(primary.type === 'media' || primary.type === 'nested') && <SpeedProps seq={seq} clips={clips} primary={primary} media={media} />}
+      {!photo && (primary.type === 'media' || primary.type === 'nested') && <SpeedProps seq={seq} clips={clips} primary={primary} media={media} />}
       {audioClip && (
         <Section title="Audio">
           <ParamField seq={seq} clip={audioClip} ids={aIds} acc={(c) => c.audio?.gain} label="Gain" min={-60} max={24} unit=" dB" def={0} step={0.1} precision={1} />
@@ -321,7 +333,7 @@ function SpeedProps({ seq, clips, primary, media }: { seq: Sequence; clips: Clip
   );
 }
 
-/** The same colour with a new alpha; showing a hidden colour uses `a`, an already visible one keeps its alpha. */
+/** The same color with a new alpha; showing a hidden color uses `a`, an already visible one keeps its alpha. */
 function withAlpha(value: string, a: number): string {
   const c = parseColor(value) ?? { r: 0, g: 0, b: 0, a: 0 };
   return toHex({ ...c, a: a > 0 && c.a > 0 ? c.a : a });
@@ -331,6 +343,7 @@ const FONTS = ['IBM Plex Sans', 'IBM Plex Sans Condensed', 'IBM Plex Serif', 'IB
 
 function TextProps({ seq, clip }: { seq: Sequence; clip: Clip }) {
   const t = clip.text!;
+  const photo = useProject((p) => p.mode === 'photo');
   const set = <K extends keyof TextStyle>(k: K, v: TextStyle[K], gesture = false) => actSeq('Edit title', (s) => void ((s.clips[clip.id].text as TextStyle)[k] = v as never), gesture ? { gesture: `text-${clip.id}-${k}` } : {});
   return (
     <>
@@ -390,7 +403,7 @@ function TextProps({ seq, clip }: { seq: Sequence; clip: Clip }) {
           <NumberField value={t.backgroundPadding} min={0} max={200} unit=" px" onChange={(v) => set('backgroundPadding', v)} />
         </Row>
       </Section>
-      <Section title="Animation" defaultOpen={t.animIn !== 'none' || t.animOut !== 'none'}>
+      {!photo && <Section title="Animation" defaultOpen={t.animIn !== 'none' || t.animOut !== 'none'}>
         <Row label="In">
           <Select value={t.animIn} options={[{ value: 'none', label: 'None' }, { value: 'fade', label: 'Fade' }, { value: 'rise', label: 'Rise' }, { value: 'pop', label: 'Pop' }, { value: 'typewriter', label: 'Typewriter' }]} onChange={(v) => set('animIn', v)} />
         </Row>
@@ -400,7 +413,7 @@ function TextProps({ seq, clip }: { seq: Sequence; clip: Clip }) {
         <Row label="Duration">
           <NumberField value={t.animDuration / FLICKS} min={0.05} max={10} step={0.05} unit=" s" onChange={(v) => set('animDuration', Math.round(v * FLICKS))} />
         </Row>
-      </Section>
+      </Section>}
     </>
   );
 }
@@ -610,6 +623,24 @@ function MediaInfo({ m }: { m: MediaItem }) {
 function SequenceInfo({ seq }: { seq: Sequence }) {
   const s = seq.settings;
   const clipCount = Object.keys(seq.clips).length;
+  const photo = useProject((p) => p.mode === 'photo');
+  if (photo)
+    return (
+      <>
+        <div className="insp-title">
+          <div className="insp-name-static">Canvas</div>
+          <div className="insp-meta tnum">
+            {s.width}×{s.height} px, {seq.videoTracks.length} layer{seq.videoTracks.length === 1 ? '' : 's'}
+          </div>
+        </div>
+        <Section title="Canvas">
+          <Button icon="settings" onClick={() => useEditor.setState({ dialog: { kind: 'canvas' } })}>
+            Canvas size and background…
+          </Button>
+          <p className="insp-hint">Select a layer to edit its position, size, crop, opacity, blend mode and effects. Every change stays editable: nothing is baked into the pixels until you export.</p>
+        </Section>
+      </>
+    );
   return (
     <>
       <div className="insp-title">
