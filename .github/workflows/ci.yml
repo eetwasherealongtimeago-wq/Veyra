@@ -32,7 +32,14 @@ jobs:
       - run: npm run build
       - name: Self-test
         run: xvfb-run -a npx electron . --no-sandbox --self-test
+      - name: AI models for the end-to-end tests (pinned, so the cache key is the catalog)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/veyra-models
+          key: veyra-models-${{ hashFiles('src/shared/ai-models.json', 'src/shared/ai.ts') }}
       - name: End-to-end tests
+        env:
+          VEYRA_E2E_MODELS: ${{ runner.temp }}/veyra-models
         run: xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test --trace off
       - uses: actions/upload-artifact@v4
         if: failure()

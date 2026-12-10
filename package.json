@@ -33,6 +33,7 @@
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
     "@fontsource/ibm-plex-serif": "^5.3.1",
+    "@huggingface/transformers": "^4.3.2",
     "@mediabunny/aac-encoder": "^1.66.6",
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",
@@ -50,5 +51,9 @@
     "vite": "^8.4.2",
     "vitest": "^5.1.2",
     "zustand": "^5.1.0"
+  },
+  "overrides": {
+    "onnxruntime-node": "npm:onnxruntime-common@1.30.0",
+    "sharp": "npm:onnxruntime-common@1.30.0"
   }
 }

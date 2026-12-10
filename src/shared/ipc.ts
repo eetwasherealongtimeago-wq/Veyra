@@ -4,6 +4,8 @@
  * Keep every payload structured-clone friendly (no class instances, no functions).
  */
 
+import type { AiModelId, AiModelState, AiStatus } from './ai';
+
 export type Platform = 'darwin' | 'win32' | 'linux';
 
 export interface AppInfo {
@@ -329,6 +331,17 @@ export interface VeyraAPI {
     install(): Promise<void>;
     rollback(): Promise<void>;
     onState(cb: (s: UpdateState) => void): () => void;
+  };
+  ai: {
+    status(): Promise<AiStatus>;
+    /** Download and verify a model, or the engine ('runtime'). Resolves when finished or failed (see the returned error). */
+    download(id: AiModelId | 'runtime'): Promise<AiModelState>;
+    cancel(id: AiModelId | 'runtime'): Promise<void>;
+    remove(id: AiModelId | 'runtime'): Promise<void>;
+    removeAll(): Promise<void>;
+    clearCache(): Promise<void>;
+    paths(): Promise<{ models: string; runtime: string; cache: string }>;
+    onStatus(cb: (s: AiStatus) => void): () => void;
   };
   share: {
     pack(opts: { projectJson: string; projectName: string; output: string; media: { id: string; path: string }[]; includeMedia: boolean; jobId?: string }): Promise<string>;

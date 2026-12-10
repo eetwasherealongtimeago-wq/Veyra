@@ -25,6 +25,10 @@ export interface Settings {
   exportFolder: string | null;
   confirmDelete: boolean;
   layoutSizes: Record<string, number[]>;
+  /** Processor for AI models: the GPU through WebGPU when available, or the CPU. */
+  aiDevice: 'auto' | 'gpu' | 'cpu';
+  /** Minutes of AI inactivity before loaded models are freed (0 keeps them loaded). */
+  aiUnloadMin: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,6 +54,8 @@ export const DEFAULT_SETTINGS: Settings = {
   exportFolder: null,
   confirmDelete: true,
   layoutSizes: {},
+  aiDevice: 'auto',
+  aiUnloadMin: 3,
 };
 
 interface SettingsState extends Settings {

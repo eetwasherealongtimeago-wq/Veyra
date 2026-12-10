@@ -98,6 +98,16 @@ const api: VeyraAPI = {
     get: () => inv('settings:get'),
     set: (p) => inv('settings:set', p),
   },
+  ai: {
+    status: () => inv('ai:status'),
+    download: (id) => inv('ai:download', id),
+    cancel: (id) => inv('ai:cancel', id),
+    remove: (id) => inv('ai:remove', id),
+    removeAll: () => inv('ai:removeAll'),
+    clearCache: () => inv('ai:clearCache'),
+    paths: () => inv('ai:paths'),
+    onStatus: (cb) => on('ai:status', cb),
+  },
   updater: {
     state: () => inv('updater:state'),
     check: (o) => inv('updater:check', o),

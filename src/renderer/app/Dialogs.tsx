@@ -19,6 +19,7 @@ import { Icon } from '../ui/Icon';
 import { Markdown } from '../ui/Markdown';
 import { ProjectList, useRecentProjects, useSyncedProjects, ago, type ProjectRow } from './ProjectList';
 import { CanvasDialog, ExportImageDialog } from './PhotoDialogs';
+import { AiTab } from './AiSettings';
 import logo from '../assets/logo.svg';
 
 export function Dialogs() {
@@ -460,6 +461,7 @@ const TABS = [
   { id: 'editing', label: 'Editing' },
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'sync', label: 'Sync and accounts' },
+  { id: 'ai', label: 'AI' },
   { id: 'updates', label: 'Updates' },
   { id: 'about', label: 'About' },
 ];
@@ -534,6 +536,7 @@ function SettingsDialog({ close, tab }: { close: () => void; tab?: string }) {
           )}
           {t === 'shortcuts' && <ShortcutsTab />}
           {t === 'sync' && <SyncTab />}
+          {t === 'ai' && <AiTab />}
           {t === 'updates' && <UpdatesTab />}
           {t === 'about' && <AboutBody />}
         </div>

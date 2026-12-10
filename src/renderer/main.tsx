@@ -14,8 +14,8 @@ async function boot() {
   const info = await window.veyra.app.info();
   if (info.smoke) {
     // Automated tests drive the app through this handle (only with --smoke).
-    const [{ store }, { useEditor }, { transports }, { viewerEngine }] = await Promise.all([import('./state/project'), import('./state/editor'), import('./services/transport'), import('./panels/Viewer')]);
-    Object.assign(window, { __veyra: { store, useEditor, transports, viewerEngine } });
+    const [{ store }, { useEditor }, { transports }, { viewerEngine }, ai] = await Promise.all([import('./state/project'), import('./state/editor'), import('./services/transport'), import('./panels/Viewer'), import('./services/ai')]);
+    Object.assign(window, { __veyra: { store, useEditor, transports, viewerEngine, ai } });
   }
   await loadSettings();
   initSession();

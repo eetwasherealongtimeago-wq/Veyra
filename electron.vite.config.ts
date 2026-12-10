@@ -1,6 +1,22 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
+
+/**
+ * ONNX Runtime points at its 27 MB WebAssembly file next to itself, so Vite would copy it into
+ * the app. Veyra downloads it on demand instead (src/main/services/ai.ts) and passes its path in
+ * ort.env.wasm.wasmPaths, so drop the reference to keep the installer small.
+ */
+const noBundledOrtWasm = (): Plugin => ({
+  name: 'veyra-no-bundled-ort-wasm',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!/onnxruntime-web[\\/]dist[\\/].*\.mjs$/.test(id)) return null;
+    const out = code.replace(/new URL\((["'])(ort-wasm[\w.-]*\.wasm)\1,\s*import\.meta\.url\)/g, 'new URL($1$2$1, "veyra-app://ort-not-bundled/")');
+    return out === code ? null : { code: out, map: null };
+  },
+});
 
 const alias = {
   '@core': resolve(import.meta.dirname, 'src/core'),
@@ -33,8 +49,8 @@ export default defineConfig({
   renderer: {
     root: resolve(import.meta.dirname, 'src/renderer'),
     resolve: { alias },
-    plugins: [react()],
-    worker: { format: 'es' },
+    plugins: [react(), noBundledOrtWasm()],
+    worker: { format: 'es', plugins: () => [noBundledOrtWasm()] },
     build: {
       outDir: 'out/renderer',
       target: 'esnext',
