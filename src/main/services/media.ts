@@ -70,7 +70,10 @@ export async function probe(path: string): Promise<ProbeResult> {
   const f = j.format ?? {};
   const streams: ProbeStream[] = (j.streams ?? []).map((s) => {
     const type = (['video', 'audio', 'subtitle'].includes(s.codec_type) ? s.codec_type : 'data') as ProbeStream['type'];
-    const rotation = Number(s.tags?.rotate ?? s.side_data_list?.find((x: any) => x.rotation !== undefined)?.rotation ?? 0);
+    // Clockwise degrees to turn the coded picture upright, as the renderer applies them. The old
+    // rotate tag is clockwise; a display matrix's rotation is counterclockwise, so it's negated.
+    const matrix = s.side_data_list?.find((x: any) => x.rotation !== undefined)?.rotation;
+    const rotation = s.tags?.rotate !== undefined ? Number(s.tags.rotate) : matrix !== undefined ? -Number(matrix) : 0;
     const r = parseRate(s.r_frame_rate);
     const avg = parseRate(s.avg_frame_rate);
     return {
@@ -144,15 +147,17 @@ function firstAudio(audio: number[] | undefined): string {
 }
 
 const PRESETS: Record<string, (o: PresetOpts) => string[]> = {
-  // Lightweight edit proxy: half-res-ish H.264, short GOP for responsive scrubbing.
+  // Lightweight edit proxy: half-res-ish H.264, short GOP for responsive scrubbing. Both this and
+  // the optimized copy keep the source's coded orientation and rotation tag (-noautorotate): the
+  // renderer applies the original's rotation, so a rotated copy would be turned twice.
   proxy: ({ input, output, audio }) => [
-    '-i', input, '-map', '0:v:0', ...mapAudio(audio), '-vf', "scale='min(1280,iw)':-2:flags=bicubic,format=yuv420p",
+    '-noautorotate', '-i', input, '-map', '0:v:0', ...mapAudio(audio), '-vf', "scale='min(1280,iw)':-2:flags=bicubic,format=yuv420p",
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', '12', '-bf', '0',
     '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', output,
   ],
   // Full-resolution, near-lossless H.264 for codecs the GPU decoder can't read (ProRes, DNx, MPEG-2…).
   optimized: ({ input, output, audio }) => [
-    '-i', input, '-map', '0:v:0', ...mapAudio(audio), '-vf', 'format=yuv420p',
+    '-noautorotate', '-i', input, '-map', '0:v:0', ...mapAudio(audio), '-vf', 'format=yuv420p',
     '-c:v', 'libx264', '-preset', 'fast', '-crf', '14', '-g', '15', '-bf', '0',
     '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', output,
   ],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioKey, audioStreamsToPlace, clipAudioKey, decodableAudioStreams, mainAudioStream, parseAudioKey } from '../src/core/audiostreams';
+import { audioKey, audioStreamsToPlace, clipAudioKey, copyAt, decodableAudioStreams, mainAudioStream, parseAudioKey } from '../src/core/audiostreams';
 import type { MediaAudioInfo } from '../src/core/model';
 
 const info = (tracks: MediaAudioInfo['tracks']): MediaAudioInfo => ({ sampleRate: 48000, channels: 2, codec: 'aac', streams: tracks!.length, tracks });
@@ -72,5 +72,19 @@ describe('decoder keys', () => {
     // the original is read directly: the copy's map does not apply
     expect(clipAudioKey(m, 2, '/orig.mov', copy)).toBe(audioKey('/orig.mov', 2));
     expect(clipAudioKey(m, 0, '/c.mp4', { ...copy, audioMap: [0] })).toBe('/c.mp4');
+  });
+
+  it('uses the map of whichever copy is playing, proxy or optimized', () => {
+    const m = {
+      audio: { sampleRate: 48000, channels: 2, codec: 'aac', streams: 2 },
+      proxy: { path: '/p.mp4', width: 0, height: 0, createdAt: 0, audioMap: [1] },
+      optimized: { path: '/o.mp4', width: 0, height: 0, createdAt: 0 },
+    };
+    expect(copyAt(m, '/p.mp4')).toBe(m.proxy);
+    expect(copyAt(m, '/o.mp4')).toBe(m.optimized);
+    expect(copyAt(m, '/orig.mov')).toBeUndefined();
+    // the proxy left stream 0 out and holds stream 1 alone
+    expect(clipAudioKey(m, 1, '/p.mp4', copyAt(m, '/p.mp4'))).toBe('/p.mp4');
+    expect(clipAudioKey(m, 0, '/p.mp4', copyAt(m, '/p.mp4'))).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import type { Clip, Effect, MediaItem, Project, Sequence, Track, Transition } fr
 import { dbToGain, evalParam } from '@core/params';
 import { FLICKS, type Time } from '@core/time';
 import { clipEnd, transitionRange } from '@core/timeline';
-import { clipAudioKey } from '@core/audiostreams';
+import { clipAudioKey, copyAt } from '@core/audiostreams';
 import processorsUrl from './processors.ts?worker&url';
 import rnnoiseUrl from '@jitsi/rnnoise-wasm/dist/rnnoise.wasm?url';
 import { CHUNK_SEC, getChunk, peekChunk } from './decoder';
@@ -423,7 +423,8 @@ export function planAudio(project: Project, seq: Sequence, a: Time, b: Time, med
     }
     if (to <= a || from >= b) continue;
     // each clip decodes the stream it points at, not the file's first one
-    const key = clipAudioKey(m, c.audio.stream ?? 0, mediaPath(m), m.optimized);
+    const path = mediaPath(m);
+    const key = clipAudioKey(m, c.audio.stream ?? 0, path, copyAt(m, path));
     if (key === null) continue;
     plans.push({ clip: c, path: key, from, to, fades });
   }

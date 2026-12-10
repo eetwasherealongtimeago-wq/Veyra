@@ -157,6 +157,7 @@ export class Renderer {
     return m.path;
   }
 
+  /** The clip's reader for the file it plays now: a new proxy or optimized copy replaces it. */
   private getReader(key: string, m: MediaItem): VideoReader | null {
     const path = this.mediaPath(m);
     const existing = this.readers.get(key);
@@ -551,7 +552,7 @@ export class Renderer {
       } else if (m.kind === 'video') {
         if (this.offline.has(this.mediaPath(m))) tgt = this.offlineSlate(w, h, m.name, scale);
         else {
-          const reader = this.readers.get(clip.id)?.reader ?? this.getReader(clip.id, m);
+          const reader = this.getReader(clip.id, m);
           const srcT = this.sourceTime(clip, t, m);
           const f = reader?.frameAt(srcT, this.playing) ?? null;
           if (f) {
@@ -1216,7 +1217,7 @@ export class Renderer {
         const srcT = this.sourceTime(c, tt, m);
         for (;;) {
           if (this.offline.has(this.mediaPath(m))) break;
-          const reader = this.readers.get(c.id)?.reader ?? this.getReader(c.id, m);
+          const reader = this.getReader(c.id, m);
           const f = reader?.frameAt(srcT, true);
           // Past the last frame (the container can outlast the video), the last frame is right.
           if (f && (covers(f, srcT) || (srcT >= f.start && reader!.exhausted))) break;

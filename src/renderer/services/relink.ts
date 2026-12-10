@@ -6,7 +6,8 @@
 import type { MediaItem } from '@core/model';
 import { act, store } from '../state/project';
 import { toast, useEditor } from '../state/editor';
-import { baseName, dirName } from './media';
+import { baseName, createProxy, dirName, ensurePlayable } from './media';
+import { mbProbe } from '@engine/analysis';
 
 const join = (a: string, b: string) => `${a.replace(/[\\/]+$/, '')}/${b}`;
 
@@ -18,7 +19,10 @@ export async function checkMedia(projectPath: string | null): Promise<string[]> 
   await Promise.all(
     media.map(async (m) => {
       const st = await window.veyra.fs.stat(m.path);
-      if (st && !st.isDirectory) return;
+      if (st && !st.isDirectory) {
+        await checkRotation(m);
+        return;
+      }
       if (projectPath && m.relPath) {
         const cand = join(dirName(projectPath), m.relPath);
         const st2 = await window.veyra.fs.stat(cand);
@@ -50,6 +54,39 @@ export async function checkMedia(projectPath: string | null): Promise<string[]> 
   if (offline.length)
     toast(`${offline.length} media file${offline.length === 1 ? ' is' : 's are'} missing`, 'warn', { label: 'Relink…', run: () => useEditor.setState({ dialog: { kind: 'relink' } }) });
   return offline;
+}
+
+/**
+ * Versions before 0.3.0 read a file's display matrix the wrong way round, so a clip filmed
+ * upright on a phone was stored as turned the other way and played upside down, and its
+ * proxy or optimized copy was turned upright by FFmpeg, then turned again on playback.
+ * Rotated clips are read again when a project opens, and such copies are made again.
+ */
+async function checkRotation(m: MediaItem) {
+  const rot = m.video?.rotation;
+  if (m.kind !== 'video' || !rot) return;
+  const mb = await mbProbe(m.path).catch(() => null);
+  const real = mb?.video ? (((mb.video.rotation ?? 0) % 360) + 360) % 360 : rot;
+  const baked = async (copy: { path: string } | undefined) => {
+    if (!copy || !real) return false;
+    const c = await mbProbe(copy.path).catch(() => null);
+    return !!c?.video && !c.video.rotation;
+  };
+  const [proxy, optimized] = await Promise.all([baked(m.proxy), baked(m.optimized)]);
+  if (real === rot && !proxy && !optimized) return;
+  act(
+    'Correct clip rotation',
+    (p) => {
+      const d = p.media[m.id];
+      if (!d?.video) return;
+      d.video.rotation = real;
+      if (proxy) delete d.proxy;
+      if (optimized) delete d.optimized;
+    },
+    { history: false },
+  );
+  if (proxy) void createProxy(m.id);
+  if (optimized) void ensurePlayable(m.id);
 }
 
 /** Search folders for missing items; returns the ids that were relinked. */

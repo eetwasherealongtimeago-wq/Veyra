@@ -129,3 +129,17 @@ export function maskInfo(path: string): { model: string; first: number; count: n
   const m = /-(modnet|birefnet-lite)-(\d+)-(\d+)-\d+\.vmask$/.exec(path);
   return m ? { model: m[1], first: Number(m[2]), count: Number(m[3]) } : null;
 }
+
+/** A picture shown turned clockwise by `rotation`, turned back to how it was stored. */
+export function unrotate(px: Uint8Array, w: number, h: number, rotation: 0 | 90 | 180 | 270): Uint8Array {
+  if (!rotation) return px;
+  const out = new Uint8Array(px.length);
+  const [cw, ch] = rotation === 180 ? [w, h] : [h, w];
+  for (let y = 0; y < ch; y++)
+    for (let x = 0; x < cw; x++) {
+      // Where stored pixel (x, y) is shown.
+      const [dx, dy] = rotation === 90 ? [ch - 1 - y, x] : rotation === 180 ? [cw - 1 - x, ch - 1 - y] : [y, cw - 1 - x];
+      out[y * cw + x] = px[dy * w + dx];
+    }
+  return out;
+}

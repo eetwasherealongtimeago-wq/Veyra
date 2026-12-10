@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { inflateRawSync } from 'node:zlib';
-import { launch, importMedia, appendToTimeline, stubOpen, stubSave, tempDir, speechSample, interviewSample, rmsDb, clipCount, AI_CACHE, FFMPEG, type Veyra } from './helpers';
+import { launch, importMedia, appendToTimeline, stubOpen, stubSave, tempDir, speechSample, interviewSample, rmsDb, clipCount, menu, AI_CACHE, FFMPEG, type Veyra } from './helpers';
 
 async function exportWav(v: Veyra, out: string, name: string) {
   await v.win.click('.tb-layouts button:has-text("Deliver")');
@@ -140,6 +140,109 @@ test('transcribes speech, edits by selecting words and makes captions', async ()
 });
 
 /** Frame `i` of a .vmask file, as 8-bit values. */
+test('a clip filmed upright on a phone plays upright, from its proxy too, and its subject mask lines up', async () => {
+  test.setTimeout(300_000);
+  const out = tempDir('portrait');
+  const stored = join(out, 'stored.mp4');
+  const phone = join(out, 'phone.mp4');
+  // Two seconds of the interview stored turned a quarter to the left, as a phone held upright
+  // writes it, tagged to be shown turned a quarter to the right.
+  execFileSync(FFMPEG, ['-v', 'error', '-y', '-ss', '5.005', '-i', await interviewSample(), '-t', '2.002', '-an', '-vf', 'transpose=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '12', stored]);
+  execFileSync(FFMPEG, ['-v', 'error', '-y', '-display_rotation', '-90', '-i', stored, '-c', 'copy', phone]);
+  // What a player shows (FFmpeg turns it upright), and the same frame upside down.
+  const upright = execFileSync(FFMPEG, ['-v', 'error', '-i', phone, '-vf', 'select=eq(n\\,24),scale=128:128,format=gray', '-frames:v', '1', '-f', 'rawvideo', '-']);
+  const flipped = Uint8Array.from(upright).reverse();
+  const v = await launch({ env: { VEYRA_MODELS_DIR: AI_CACHE } });
+  const mediaOf = () => v.win.evaluate(() => Object.values((window as any).__veyra.store.state.media)[0] as any);
+  const showsUpright = async (what: string) => {
+    const f = await grabFrame(v.win, 24, 128);
+    let d = 0;
+    let df = 0;
+    for (let i = 0; i < 128 * 128; i++) {
+      const y = 0.299 * f.px[i * 4] + 0.587 * f.px[i * 4 + 1] + 0.114 * f.px[i * 4 + 2];
+      d += Math.abs(y - upright[i]);
+      df += Math.abs(y - flipped[i]);
+    }
+    console.log(what, { upright: d / 128 / 128, upsideDown: df / 128 / 128 });
+    expect(d / 128 / 128).toBeLessThan(10);
+    expect(df / 128 / 128).toBeGreaterThan(25);
+    return f.px;
+  };
+  try {
+    expect(await v.win.evaluate(() => window.veyra.ai.download('modnet').then((s) => s.installed))).toBe(true);
+    await v.win.evaluate(() =>
+      (window as any).__veyra.store.apply('Square', (p: any) => {
+        Object.assign(p.sequences[p.activeSequenceId].settings, { width: 720, height: 720, frameRate: { num: 24000, den: 1001 } });
+      }),
+    );
+    await importMedia(v, [phone]);
+    expect((await mediaOf()).video.rotation).toBe(90);
+    await appendToTimeline(v, 'phone');
+    await expect.poll(() => clipCount(v)).toBe(1);
+    const original = await showsUpright('original');
+
+    // The proxy keeps the stored orientation and the tag, so it plays the same way.
+    await v.win.locator('.pool-item', { hasText: 'phone' }).click({ button: 'right' });
+    await v.win.locator('.menu-item', { hasText: 'Create proxy' }).click();
+    await expect.poll(async () => (await mediaOf()).proxy?.path ?? '', { timeout: 60_000 }).toMatch(/\.coded\.proxy\.mp4$/);
+    const proxy = await showsUpright('proxy');
+    // and the picture really comes from the proxy, a different encode
+    expect(proxy.reduce((n, x, i) => n + Math.abs(x - original[i]), 0) / proxy.length).toBeGreaterThan(0.05);
+
+    // The subject mask is found on the upright picture and lines up with it.
+    await v.win.evaluate(() => {
+      const veyra = (window as any).__veyra;
+      const s = veyra.store.state;
+      const id = (Object.values(s.sequences[s.activeSequenceId].clips) as any[])[0].id;
+      veyra.useEditor.setState({ selection: [id], focus: 'timeline' });
+    });
+    await v.win.locator('.insp-sec', { has: v.win.locator('header', { hasText: 'Video effects' }) }).locator('[data-tip="Add effect"]').click();
+    await v.win.locator('.menu-item', { hasText: 'Keying' }).hover();
+    await v.win.locator('.menu-item', { hasText: 'Subject mask' }).click();
+    const fx = v.win.locator('.fx', { hasText: 'Subject mask' });
+    await fx.locator('.btn', { hasText: /^Analyze$/ }).click();
+    await expect(fx.locator('.mask-status')).toHaveText('48 frames', { timeout: 180_000 });
+    const keep = fx.locator('.insp-row', { has: v.win.locator('label', { hasText: /^Keep$/ }) }).locator('select');
+    await keep.selectOption({ label: 'Show mask' });
+    const shown = await grabFrame(v.win, 24, 128);
+    const at = (x0: number, y0: number, x1: number, y1: number) => meanOf(shown.px, 128, 128, x0, y0, x1, y1, 4, 0);
+    const mask = { face: at(0.36, 0.25, 0.46, 0.38), shirt: at(0.6, 0.62, 0.75, 0.72), window: at(0.78, 0.1, 0.95, 0.4), wall: at(0.02, 0.05, 0.12, 0.3) };
+    console.log(mask);
+    expect(mask.face).toBeGreaterThan(200);
+    expect(mask.shirt).toBeGreaterThan(200);
+    expect(mask.window).toBeLessThan(30);
+    expect(mask.wall).toBeLessThan(30);
+
+    // A project from an earlier version stored the rotation the wrong way round and a proxy
+    // FFmpeg had turned upright. Opening it corrects the rotation and makes the proxy again.
+    const baked = join(out, 'baked.proxy.mp4');
+    execFileSync(FFMPEG, ['-v', 'error', '-y', '-i', phone, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', baked]);
+    await v.win.evaluate((baked) => {
+      (window as any).__veyra.store.apply('Old project', (p: any) => {
+        const m = Object.values(p.media)[0] as any;
+        m.video.rotation = 270;
+        m.proxy = { ...m.proxy, path: baked };
+        for (const c of Object.values(p.sequences[p.activeSequenceId].clips) as any[]) c.video.effects = [];
+      });
+    }, baked);
+    const file = join(out, 'Old.veyra');
+    await stubSave(v.app, file);
+    await v.win.keyboard.press('Control+s');
+    await expect(v.win.locator('.tb-save')).toHaveText(/Saved/);
+    await menu(v, 'File', 'New project');
+    await expect.poll(() => clipCount(v)).toBe(0);
+    await stubOpen(v.app, [file]);
+    await menu(v, 'File', 'Open project…');
+    await expect.poll(() => clipCount(v)).toBe(1);
+    await expect.poll(async () => (await mediaOf()).video.rotation).toBe(90);
+    await expect.poll(async () => (await mediaOf()).proxy?.path ?? '', { timeout: 60_000 }).toMatch(/\.coded\.proxy\.mp4$/);
+    await showsUpright('reopened');
+    expect(v.errors).toEqual([]);
+  } finally {
+    await v.close();
+  }
+});
+
 function maskFrame(file: Buffer, i: number): { w: number; h: number; px: Uint8Array } {
   const d = new DataView(file.buffer, file.byteOffset, file.byteLength);
   const w = d.getUint16(6, true);

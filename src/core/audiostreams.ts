@@ -62,6 +62,11 @@ export function parseAudioKey(key: string): { path: string; stream: number | nul
   return { path: key.slice(0, i), stream: Number(key.slice(i + 1)) || 0 };
 }
 
+/** The proxy or optimized copy a path is, if it is one. */
+export function copyAt(m: Pick<MediaItem, 'proxy' | 'optimized'>, path: string): ProxyInfo | undefined {
+  return m.optimized?.path === path ? m.optimized : m.proxy?.path === path ? m.proxy : undefined;
+}
+
 /**
  * Decoder key for a clip's stream, given the file playback reads (`path`) and
  * the transcoded copy it may be (`copy`). Returns null when the copy left the

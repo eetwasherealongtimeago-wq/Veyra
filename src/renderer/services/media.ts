@@ -10,7 +10,7 @@ import { uid } from '@core/ids';
 import { createBin } from '@core/factory';
 import type { FfmpegCapabilities, ProbeResult } from '@shared/ipc';
 import { mbProbe, computePeaks, type MbProbe, type Peaks } from '@engine/analysis';
-import { clipAudioKey, decodableAudioStreams, mainAudioStream } from '@core/audiostreams';
+import { clipAudioKey, copyAt, decodableAudioStreams, mainAudioStream } from '@core/audiostreams';
 import { act, store } from '../state/project';
 import { toast, upsertJob, removeJob } from '../state/editor';
 import { transcode } from './jobs';
@@ -279,7 +279,7 @@ export function ensurePlayable(mediaId: string): Promise<void> {
     // leave out audio streams FFmpeg can't decode (iPhone spatial audio), or the whole conversion fails
     const audio = m.kind === 'audio' ? (m.audio?.tracks ? [mainAudioStream(m.audio.tracks)] : undefined) : decodableAudioStreams(m.audio);
     const tag = audio ? `.a${audio.join('-')}` : '';
-    const out = await cacheFile('proxies', m.fingerprint, still ? '.png' : m.kind === 'audio' ? `${tag}.wav` : `${tag}.opt.mp4`);
+    const out = await cacheFile('proxies', m.fingerprint, still ? '.png' : m.kind === 'audio' ? `${tag}.wav` : `${tag}${codedTag(m)}.opt.mp4`);
     if (await window.veyra.fs.stat(out)) {
       setOptimized(mediaId, out, audio);
       return;
@@ -308,19 +308,32 @@ function setOptimized(mediaId: string, path: string, audioMap?: number[]) {
   );
 }
 
-/** Generate a lightweight proxy for smooth playback of heavy media. */
+/**
+ * Copies of a rotated clip made before 0.3.0 were turned upright by FFmpeg; current ones keep
+ * the stored orientation, so they get a different cache name and an old one is never reused.
+ */
+function codedTag(m: MediaItem): string {
+  return m.video?.rotation ? '.coded' : '';
+}
+
+/**
+ * Generate a lightweight proxy for smooth playback of heavy media. Rebuilding writes a new
+ * file: the current one may be open for playback, and other projects can share it.
+ */
 export async function createProxy(mediaId: string): Promise<void> {
   const m = store.state.media[mediaId];
   if (!m || m.kind !== 'video') return;
-  const out = await cacheFile('proxies', m.fingerprint, '.proxy.mp4');
+  const rebuild = !!m.proxy;
+  const audio = decodableAudioStreams(m.audio);
+  const out = await cacheFile('proxies', m.fingerprint, `${codedTag(m)}${rebuild ? `.${Date.now().toString(36)}` : ''}.proxy.mp4`);
   try {
-    if (!(await window.veyra.fs.stat(out))) await transcode({ input: m.path, output: out, preset: 'proxy', audio: decodableAudioStreams(m.audio) }, `Proxy for ${m.name}`);
+    if (rebuild || !(await window.veyra.fs.stat(out))) await transcode({ input: m.path, output: out, preset: 'proxy', audio }, `Proxy for ${m.name}`);
     const w = Math.min(1280, m.video?.width ?? 1280);
     act(
       'Proxy ready',
       (p) => {
         const d = p.media[mediaId];
-        if (d) d.proxy = { path: out, width: w, height: Math.round(((m.video?.height ?? 720) * w) / (m.video?.width ?? 1280)), createdAt: Date.now() };
+        if (d) d.proxy = { path: out, width: w, height: Math.round(((m.video?.height ?? 720) * w) / (m.video?.width ?? 1280)), createdAt: Date.now(), ...(audio ? { audioMap: audio } : {}) };
       },
       { history: false },
     );
@@ -344,7 +357,8 @@ export function peaksFor(m: MediaItem, stream = 0): Promise<Peaks | null> {
   pr = (async () => {
     if (!m.audio) return null;
     if (!m.decodable && !m.optimized) return null;
-    const source = clipAudioKey(m, stream, playablePath(m), m.optimized);
+    const path = playablePath(m);
+    const source = clipAudioKey(m, stream, path, copyAt(m, path));
     if (source === null) return null;
     // stream 0 keeps the cache name older versions wrote
     const file = await cacheFile('peaks', m.fingerprint, stream ? `.s${stream}.peaks` : '.peaks');

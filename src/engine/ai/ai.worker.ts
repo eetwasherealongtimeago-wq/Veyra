@@ -10,7 +10,7 @@ import { aiModel, type AiModelId } from '@shared/ai';
 import { CanvasSink } from 'mediabunny';
 import type { AiTask, FromAiWorker, Img, Mask, ToAiWorker, Word } from './protocol';
 import { openInput } from '../decode/inputs';
-import { buildMaskFile, deflate, packMaskFrame } from '@core/maskfile';
+import { buildMaskFile, deflate, packMaskFrame, unrotate } from '@core/maskfile';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -135,11 +135,15 @@ async function matteVideo(job: Extract<AiTask, { task: 'matteVideo' }>, progress
   const track = await openInput(job.path).video;
   if (!track) throw new Error('This clip has no video track to analyze');
   if (!(await track.canDecode())) throw new Error("This clip's video can't be decoded here. Create optimized media for it first");
+  // The model sees the picture upright, but effects read the frame as stored, before the file's
+  // rotation: each mask is turned back to that orientation before it's saved.
+  const rotation = ((((await track.getRotation()) % 360) + 360) % 360) as 0 | 90 | 180 | 270;
   const W = await track.getDisplayWidth();
   const H = await track.getDisplayHeight();
   const k = Math.min(1, job.maxSide / Math.max(W, H));
   const w = Math.max(2, Math.round(W * k));
   const h = Math.max(2, Math.round(H * k));
+  const [cw, ch] = rotation % 180 ? [h, w] : [w, h];
   const sink = new CanvasSink(track, { width: w, height: h, fit: 'fill', poolSize: 1 } as never);
   const times = Array.from({ length: job.count }, (_, i) => (job.first + i + 0.5) / job.fps);
   const frames: Uint8Array[] = [];
@@ -158,12 +162,12 @@ async function matteVideo(job: Extract<AiTask, { task: 'matteVideo' }>, progress
           if (d > -40 && d < 40) mask[j] = Math.round(prev[j] + d * 0.6);
         }
     }
-    frames.push(await deflate(packMaskFrame(mask, w)));
+    frames.push(await deflate(packMaskFrame(unrotate(mask, w, h, rotation), cw)));
     prev = mask;
     i++;
     progress(i / job.count, `${i} of ${job.count} frames`);
   }
-  return { file: buildMaskFile({ width: w, height: h, fps: job.fps, first: job.first, filter: 1 }, frames), width: w, height: h };
+  return { file: buildMaskFile({ width: cw, height: ch, fps: job.fps, first: job.first, filter: 1 }, frames), width: cw, height: ch };
 }
 
 let sam: { key: string; embeddings: Record<string, Tensor>; inputs: { original_sizes: [number, number][]; reshaped_input_sizes: [number, number][] } } | null = null;

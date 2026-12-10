@@ -11,6 +11,11 @@
 - Videos with more than one audio stream no longer play their sound twice. Each audio stream used to become its own linked clip while every clip played the first stream, so an iPhone video with spatial audio, or a file with a surround alternate, sounded doubled. Now only the main stream and true multitrack siblings (same codec and layout, as OBS and field recorders write) are placed, each clip plays the stream it names, and the inspector lists the streams that were left out. Existing projects play the right stream on each clip; delete an extra clip if one is left over.
 - Files whose audio includes a stream FFmpeg can't decode (Apple spatial audio) now convert for playback instead of failing.
 - Timeline waveforms show the stream each clip plays.
+- Videos filmed upright on a phone played upside down: the rotation stored in the file was read the wrong way round. They now play upright, and projects from earlier versions are corrected when they open.
+- Proxies and optimized copies of rotated videos were turned twice on playback. They now keep the file's orientation; copies made by earlier versions are made again when the project opens.
+- A new proxy or optimized copy is played straight away. Before, a clip already shown kept reading the original until it left the viewer.
+- Rebuild proxy makes a new proxy instead of reusing the old file, and a proxy that leaves out an audio stream FFmpeg can't decode plays the right stream for each clip.
+- Subject masks of rotated videos line up with the picture.
 
 ## 0.2.0
 
