@@ -2,28 +2,38 @@
 
 A video editor for Windows and macOS: editing, colour, audio, titles and delivery in one workspace. It works offline, needs no account, and keeps your projects in files you own.
 
-## Install
+## Quick install
 
-**macOS** (Apple Silicon or Intel, macOS 12 or later). In Terminal:
+**macOS** (Apple Silicon or Intel, macOS 12 or later). Open Terminal and paste:
 
 ```sh
 curl -fsSL https://github.com/eetwasherealongtimeago-wq/Veyra/releases/latest/download/install.sh | sh
 ```
 
-**Windows** (10 or 11, 64-bit). In PowerShell:
+**Windows** (10 or 11, 64-bit). Open PowerShell and paste:
 
 ```powershell
 irm https://github.com/eetwasherealongtimeago-wq/Veyra/releases/latest/download/install.ps1 | iex
 ```
 
-Both scripts download the build for your machine from this repository's releases, check it against the release's `SHA256SUMS.txt`, install it for your user account only (no administrator password), and run a hidden start-up check before finishing.
+Veyra opens when the install finishes. After that, start it from Launchpad or Spotlight on a Mac, or from the Start menu on Windows. No administrator password, account or Apple Developer membership is needed. To update, use Settings, Updates inside Veyra, or run the same command again.
+
+### If the install stops
+
+- **`curl: (22) The requested URL returned error: 404`** or **`(404) Not Found`**: no release has been published yet, so there is nothing to download. Check the [releases page](https://github.com/eetwasherealongtimeago-wq/Veyra/releases); to publish one, see [Publishing a release](#publishing-a-release).
+- **"checksum mismatch"**: the download was damaged or changed on the way. Nothing was installed; run the command again.
+- **Windows says Smart App Control blocked it**: Smart App Control only allows commercially signed apps and has no per-app exception, so Veyra can't run while it's on. The script changes nothing in that case.
+
+### What the install does
+
+Each script downloads the build for your computer from this repository's releases, checks it against the release's `SHA256SUMS.txt`, installs it for your user account only, and runs a hidden start-up check before finishing. macOS installs go in `~/Applications`, Windows installs in `%LOCALAPPDATA%\Programs\Veyra`.
 
 Veyra is not signed with a paid Apple or Microsoft certificate, so the scripts install it in a way that needs no exception from system security:
 
-- **macOS.** Files downloaded by `curl` aren't quarantined, so Gatekeeper has nothing to block. The app is signed ad hoc on your Mac (Apple Silicon requires a signature to run anything; an ad-hoc one needs no developer account) and goes in `~/Applications`. Gatekeeper, SIP and every other setting stay as they are. If you download the zip with a browser instead, macOS will ask you to approve it in System Settings, Privacy & Security.
-- **Windows.** Files downloaded by PowerShell carry no "downloaded from the internet" mark, so SmartScreen doesn't prompt. If Smart App Control is on, Windows blocks every app without a commercial certificate, Veyra included, and offers no per-app exception. The script tells you if that's the case and changes nothing.
+- **macOS.** Files downloaded by `curl` aren't quarantined, so Gatekeeper has nothing to block. The app is signed ad hoc on your Mac (Apple Silicon requires a signature to run anything; an ad-hoc one needs no developer account). Gatekeeper, SIP and every other setting stay as they are. If you download the zip with a browser instead, macOS will ask you to approve it in System Settings, Privacy & Security.
+- **Windows.** Files downloaded by PowerShell carry no "downloaded from the internet" mark, so SmartScreen doesn't prompt.
 
-Options: `sh -s -- --beta`, `--version 1.2.3` or `--uninstall` on macOS; `$env:VEYRA_CHANNEL='beta'`, `$env:VEYRA_VERSION='1.2.3'` or `$env:VEYRA_UNINSTALL='1'` before the command on Windows. Uninstalling keeps your projects and settings.
+Options: `sh -s -- --beta`, `--version 1.2.3` or `--uninstall` on macOS (for example `curl -fsSL …/install.sh | sh -s -- --uninstall`); `$env:VEYRA_CHANNEL='beta'`, `$env:VEYRA_VERSION='1.2.3'` or `$env:VEYRA_UNINSTALL='1'` before the command on Windows. Uninstalling keeps your projects and settings.
 
 ### Updates
 
@@ -64,7 +74,9 @@ npm run build && npx playwright test   # end-to-end tests (Linux needs xvfb-run)
 node scripts/fetch-ffmpeg.mjs && npm run dist   # packages for this platform into dist/
 ```
 
-To publish a release, set the version in `package.json` and add a section to `CHANGELOG.md`. Then either push a tag `v<version>`, or open the Actions tab on GitHub, choose release and Run workflow, which creates the tag once the packages pass. The release workflow builds macOS (arm64, x64) and Windows packages, installs each with its install script, runs the app's self-test, and publishes the files with `SHA256SUMS.txt`. A tag with a hyphen (`v0.3.0-beta.1`) is published as a pre-release for the beta channel.
+### Publishing a release
+
+Set the version in `package.json` and add a section to `CHANGELOG.md`. Then either push a tag `v<version>`, or open the Actions tab on GitHub, choose release and Run workflow, which creates the tag once the packages pass. The release workflow builds macOS (arm64, x64) and Windows packages, installs each with its install script, runs the app's self-test, and publishes the files with `SHA256SUMS.txt`. A tag with a hyphen (`v0.3.0-beta.1`) is published as a pre-release for the beta channel.
 
 One-click "Sign in with GitHub" needs an OAuth app: register one (free, with device flow enabled) under your GitHub account's Developer settings and set its client ID as the repository variable `VEYRA_GITHUB_CLIENT_ID`. Without it, sign-in uses a personal access token.
 
