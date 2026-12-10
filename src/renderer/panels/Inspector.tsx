@@ -476,9 +476,12 @@ function TransitionProps({ seq, tr }: { seq: Sequence; tr: Transition }) {
         <NumberField value={Math.round(tr.duration / f)} min={1} max={600} unit=" fr" onChange={(v) => upd('Transition duration', (t) => void (t.duration = Math.round(v) * f))} />
         <span className="insp-meta tnum">{formatTimecode(tr.duration, seq.settings.frameRate)}</span>
       </Row>
-      <Row label="Alignment">
-        <Segmented value={tr.align === 0 ? 'end' : tr.align === 1 ? 'start' : 'center'} onChange={(v) => upd('Transition alignment', (t) => void (t.align = v === 'end' ? 0 : v === 'start' ? 1 : 0.5))} options={[{ value: 'end', label: 'End at cut' }, { value: 'center', label: 'Center' }, { value: 'start', label: 'Start at cut' }]} />
-      </Row>
+      {/* A fade has one placement: it starts at the clip's start or ends at its end. */}
+      {tr.fromClipId && tr.toClipId && (
+        <Row label="Alignment">
+          <Segmented value={tr.align === 1 ? 'end' : tr.align === 0 ? 'start' : 'center'} onChange={(v) => upd('Transition alignment', (t) => void (t.align = v === 'end' ? 1 : v === 'start' ? 0 : 0.5))} options={[{ value: 'end', label: 'End at cut' }, { value: 'center', label: 'Center' }, { value: 'start', label: 'Start at cut' }]} />
+        </Row>
+      )}
       <Row label="Easing">
         <Select<Interp> value={tr.easing} options={[{ value: 'linear', label: 'Linear' }, { value: 'ease', label: 'Ease in and out' }, { value: 'easeIn', label: 'Ease in' }, { value: 'easeOut', label: 'Ease out' }]} onChange={(v) => upd('Transition easing', (t) => void (t.easing = v))} />
       </Row>

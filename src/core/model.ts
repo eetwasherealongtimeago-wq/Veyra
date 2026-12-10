@@ -346,7 +346,7 @@ export interface Transition {
   kind: TransitionKind;
   at: Time;
   duration: Time;
-  /** 0 = ends at cut, 0.5 = centred, 1 = starts at cut */
+  /** Where the transition sits on the cut: 0 = starts at the cut, 0.5 = centred, 1 = ends at the cut. */
   align: number;
   fromClipId: string | null;
   toClipId: string | null;

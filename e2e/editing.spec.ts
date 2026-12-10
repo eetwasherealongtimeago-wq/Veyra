@@ -20,6 +20,28 @@ test('import, edit, play, save and reopen a project', async () => {
     await v.win.keyboard.press('Control+z');
     await expect.poll(() => clipCount(v)).toBe(3);
 
+    // A dissolve on the cut at 6 s; the inspector's alignment places it where it says.
+    await v.win.locator('.timeline .tl-canvas').click({ position: { x: 6 * 40, y: 8 } });
+    await v.win.keyboard.press('Control+t');
+    const transition = () =>
+      v.win.evaluate(() => {
+        const s = (window as any).__veyra.store.state;
+        const tr: any = Object.values(s.sequences[s.activeSequenceId].transitions)[0];
+        if (!tr) return null;
+        const start = tr.at - Math.round(tr.duration * tr.align);
+        return { id: tr.id, startsAtCut: start === tr.at, endsAtCut: start + tr.duration === tr.at };
+      });
+    await expect.poll(transition).not.toBeNull();
+    await v.win.evaluate((id) => (window as any).__veyra.useEditor.setState({ selection: [], selectedTransition: id }), (await transition())!.id);
+    await v.win.locator('.inspector button', { hasText: 'End at cut' }).click();
+    await expect.poll(async () => (await transition())?.endsAtCut).toBe(true);
+    await v.win.locator('.inspector button', { hasText: 'Start at cut' }).click();
+    await expect.poll(async () => (await transition())?.startsAtCut).toBe(true);
+    await v.win.keyboard.press('Control+z');
+    await v.win.keyboard.press('Control+z');
+    await v.win.keyboard.press('Control+z');
+    await expect.poll(transition).toBeNull();
+
     // Playback moves the playhead
     const t0 = await v.win.evaluate(() => (window as any).__veyra.useEditor.getState().playhead);
     await v.win.keyboard.press('Space');
