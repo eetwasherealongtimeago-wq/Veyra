@@ -12,6 +12,7 @@ import * as E from '../services/edit';
 import { IconButton, Select, cx, showMenu } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { keysFor } from '../services/commands';
+import { TransformOverlay } from './TransformOverlay';
 
 const engines: Partial<Record<ViewerId, EngineClient>> = {};
 export const viewerEngine = (id: ViewerId) => engines[id] ?? null;
@@ -73,6 +74,7 @@ export function Viewer({ id, compact }: { id: ViewerId; compact?: boolean }) {
             <div className="safe-title" />
           </div>
         )}
+        {id === 'program' && <TransformOverlay rect={rect} />}
         <ViewerEmpty id={id} />
       </div>
       <Scrubber id={id} />
