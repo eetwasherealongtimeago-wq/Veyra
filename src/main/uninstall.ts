@@ -1,7 +1,7 @@
 /**
  * Removes this installed copy of Veyra (Settings, Uninstall, or `Veyra --uninstall [--purge]`).
- * A detached helper waits for Veyra to exit, then deletes the app (macOS) or runs the
- * uninstaller electron-builder installed next to it (Windows). With purge it also deletes
+ * On macOS a detached helper waits for Veyra to exit, then deletes the app; on Windows the
+ * uninstaller electron-builder installed next to it runs silently and closes Veyra itself. With purge it also deletes
  * the user-data folder: settings, caches, crash journals and version history. Project files
  * and media live wherever the user saved them and are never touched.
  */
@@ -37,13 +37,21 @@ export function startUninstall(purge: boolean): void {
     const script = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; rm -rf "$2"; if [ -n "$3" ]; then rm -rf "$3"; fi';
     spawn('/bin/sh', ['-c', script, 'veyra-uninstall', String(process.pid), t.path, data], { detached: true, stdio: 'ignore' }).unref();
   } else {
-    const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
-    const script = [
-      `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue`,
-      `Start-Process -FilePath ${q(t.path)} -ArgumentList '/S' -Wait`,
-      data ? `Remove-Item -LiteralPath ${q(data)} -Recurse -Force -ErrorAction SilentlyContinue` : '',
-    ].join('; ');
-    const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // electron-builder's uninstaller closes any running Veyra itself, copies itself to TEMP and
+    // removes the install folder; --delete-app-data also removes %APPDATA%\Veyra.
+    spawn(t.path, purge ? ['/S', '--delete-app-data'] : ['/S'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    const standard = join(app.getPath('appData'), 'Veyra');
+    if (data && data.toLowerCase() !== standard.toLowerCase()) {
+      // A custom data folder (VEYRA_USER_DATA): delete it once this process has let go of it.
+      const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+      const script = [
+        `Start-Transcript -LiteralPath (Join-Path $env:TEMP 'veyra-uninstall.log') -Force | Out-Null`,
+        `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue`,
+        `for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath ${q(data)}); $i++) { Remove-Item -LiteralPath ${q(data)} -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }`,
+        `Stop-Transcript | Out-Null`,
+      ].join('; ');
+      const encoded = Buffer.from(script, 'utf16le').toString('base64');
+      spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    }
   }
 }

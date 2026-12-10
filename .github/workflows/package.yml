@@ -141,7 +141,12 @@ jobs:
           $env:VEYRA_USER_DATA = $data
           $p = Start-Process -FilePath $exe -ArgumentList '--uninstall','--purge' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Veyra --uninstall exited with $($p.ExitCode)" }
-          for ($i = 0; $i -lt 120 -and ((Test-Path $exe) -or (Test-Path $data)); $i++) { Start-Sleep -Milliseconds 500 }
+          for ($i = 0; $i -lt 240 -and ((Test-Path $exe) -or (Test-Path $data)); $i++) { Start-Sleep -Milliseconds 500 }
+          $log = Join-Path $env:TEMP 'veyra-uninstall.log'
+          if ((Test-Path $exe) -or (Test-Path $data)) {
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Veyra|Au_' } | Format-Table ProcessId, Name, CommandLine -AutoSize | Out-String -Width 400 | Write-Host
+            if (Test-Path $log) { Get-Content $log | Write-Host }
+          }
           if (Test-Path $exe) { throw "$exe is still there" }
           if (Test-Path $data) { throw "$data is still there" }
           Write-Host 'Removed the app and its data'
