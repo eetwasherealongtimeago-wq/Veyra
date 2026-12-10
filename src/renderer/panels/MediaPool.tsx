@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, useEffect } from 'react';
 import type { Bin, MediaItem, Sequence } from '@core/model';
 import { formatDuration, rateLabel, FLICKS } from '@core/time';
 import { createBin } from '@core/factory';
-import { uid } from '@core/ids';
+import { duplicateSequence } from '@core/timeline';
 import { act, store, useProject } from '../state/project';
 import { editor, useEditor } from '../state/editor';
 import { source } from '../services/transport';
@@ -210,10 +210,7 @@ export function MediaPool() {
           label: 'Duplicate',
           run: () =>
             act('Duplicate sequence', (p) => {
-              const copy = structuredClone(p.sequences[s.id]) as Sequence;
-              copy.id = uid('seq');
-              copy.name = `${s.name} copy`;
-              copy.createdAt = Date.now();
+              const copy = duplicateSequence(store.state.sequences[s.id]);
               p.sequences[copy.id] = copy;
             }),
         },

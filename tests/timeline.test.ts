@@ -285,3 +285,39 @@ describe('timeline edits', () => {
     ]);
   });
 });
+
+describe('duplicateSequence', () => {
+  it('copies everything under new ids and keeps references consistent', async () => {
+    const { duplicateSequence } = await import('@core/timeline');
+    const { project, seq, v1, a1 } = setup();
+    const a = put(project, seq, 'm10', v1, 0, 4);
+    const b = put(project, seq, 'm10', v1, 4, 4);
+    const aa = put(project, seq, 'm10', a1, 0, 4);
+    linkClips(seq, [a.id, aa.id]);
+    const tr = addTransition(seq, v1, 4 * S, 'dissolve', S)!;
+    const copy = duplicateSequence(seq);
+    expect(copy.id).not.toBe(seq.id);
+    expect(copy.name).toBe(`${seq.name} copy`);
+    const oldIds = new Set([...Object.keys(seq.clips), ...Object.keys(seq.transitions), ...[...seq.videoTracks, ...seq.audioTracks].map((t) => t.id), a.linkId]);
+    const newTracks = new Set([...copy.videoTracks, ...copy.audioTracks].map((t) => t.id));
+    const clips = Object.values(copy.clips);
+    expect(clips).toHaveLength(3);
+    for (const c of clips) {
+      expect(oldIds.has(c.id)).toBe(false);
+      expect(copy.clips[c.id]).toBe(c);
+      expect(newTracks.has(c.trackId)).toBe(true);
+    }
+    const linked = clips.filter((c) => c.linkId);
+    expect(linked).toHaveLength(2);
+    expect(linked[0].linkId).toBe(linked[1].linkId);
+    expect(oldIds.has(linked[0].linkId)).toBe(false);
+    const [t] = Object.values(copy.transitions);
+    expect(oldIds.has(t.id)).toBe(false);
+    expect(copy.clips[t.fromClipId!].start).toBe(a.start);
+    expect(copy.clips[t.toClipId!].start).toBe(b.start);
+    expect(newTracks.has(t.trackId)).toBe(true);
+    expect(validateSequence(copy)).toEqual([]);
+    // The original is untouched.
+    expect(seq.transitions[tr.id].fromClipId).toBe(a.id);
+  });
+});

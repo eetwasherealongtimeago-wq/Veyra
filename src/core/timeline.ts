@@ -696,3 +696,46 @@ export function validateSequence(seq: Sequence): string[] {
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(Math.max(v, lo), hi);
 }
+
+/**
+ * A copy of `seq` with its own ids for the sequence, tracks, clips, transitions and link
+ * groups, so the copy can be edited, or nested in the original, without sharing render
+ * state keyed by those ids.
+ */
+export function duplicateSequence(seq: Sequence, name = `${seq.name} copy`): Sequence {
+  const copy = structuredClone(seq) as Sequence;
+  copy.id = uid('seq');
+  copy.name = name;
+  copy.createdAt = Date.now();
+  const tracks = new Map<string, string>();
+  for (const t of [...copy.videoTracks, ...copy.audioTracks]) {
+    const id = uid('trk');
+    tracks.set(t.id, id);
+    t.id = id;
+  }
+  const clips = new Map<string, string>();
+  const links = new Map<string, string>();
+  const nextClips: Record<string, Clip> = {};
+  for (const c of Object.values(copy.clips)) {
+    const id = uid('clip');
+    clips.set(c.id, id);
+    c.id = id;
+    c.trackId = tracks.get(c.trackId) ?? c.trackId;
+    if (c.linkId) {
+      if (!links.has(c.linkId)) links.set(c.linkId, uid('lnk'));
+      c.linkId = links.get(c.linkId);
+    }
+    nextClips[id] = c;
+  }
+  copy.clips = nextClips;
+  const nextTransitions: Record<string, Transition> = {};
+  for (const tr of Object.values(copy.transitions)) {
+    tr.id = uid('tr');
+    tr.trackId = tracks.get(tr.trackId) ?? tr.trackId;
+    tr.fromClipId = tr.fromClipId ? (clips.get(tr.fromClipId) ?? null) : null;
+    tr.toClipId = tr.toClipId ? (clips.get(tr.toClipId) ?? null) : null;
+    nextTransitions[tr.id] = tr;
+  }
+  copy.transitions = nextTransitions;
+  return copy;
+}
