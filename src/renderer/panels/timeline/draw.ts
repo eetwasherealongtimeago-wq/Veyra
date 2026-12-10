@@ -302,7 +302,7 @@ function niceStep(sec: number): number {
 }
 
 function drawWave(ctx: CanvasRenderingContext2D, s: DrawState, c: Clip, m: NonNullable<DrawState['project']['media'][string]>, x0: number, x1: number, top: number, h: number, base: string) {
-  const pk = peaksOf(m);
+  const pk = peaksOf(m, c.audio?.stream ?? 0);
   const v = s.view;
   const mid = top + h / 2;
   if (!pk) {

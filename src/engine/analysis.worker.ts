@@ -2,6 +2,7 @@
 /** Background media analysis: probing, thumbnails, filmstrips, waveform peaks. */
 import { AudioSampleSink, CanvasSink, type InputVideoTrack } from 'mediabunny';
 import { openInput } from './decode/inputs';
+import { parseAudioKey } from '@core/audiostreams';
 
 export type AnalysisRequest =
   | { id: number; type: 'probe'; path: string }
@@ -13,6 +14,8 @@ export interface MbProbe {
   duration: number;
   video: null | { codec: string | null; width: number; height: number; rotation: number; fps: number; canDecode: boolean; hasAlpha: boolean };
   audio: null | { codec: string | null; sampleRate: number; channels: number; canDecode: boolean };
+  /** Every audio track in file order (the same order as FFmpeg's audio stream indices). */
+  audioTracks?: { codec: string | null; channels: number; canDecode: boolean; default: boolean }[];
 }
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -54,7 +57,16 @@ async function probe(path: string): Promise<MbProbe> {
   }
   let audio: MbProbe['audio'] = null;
   if (a) audio = { codec: await a.getCodec(), sampleRate: a.sampleRate, channels: a.numberOfChannels, canDecode: await a.canDecode() };
-  return { container: fmt.name, duration, video, audio };
+  const all = await e.input.getAudioTracks().catch(() => []);
+  const audioTracks = await Promise.all(
+    all.map(async (t) => ({
+      codec: await t.getCodec(),
+      channels: t.numberOfChannels,
+      canDecode: await t.canDecode().catch(() => false),
+      default: (await t.getDisposition().catch(() => null))?.default ?? false,
+    })),
+  );
+  return { container: fmt.name, duration, video, audio, audioTracks };
 }
 
 async function thumbs(id: number, path: string, times: number[], height: number) {
@@ -73,9 +85,10 @@ async function thumbs(id: number, path: string, times: number[], height: number)
   ctx.postMessage({ id, done: true });
 }
 
-async function peaks(id: number, path: string, binsPerSec: number) {
+async function peaks(id: number, key: string, binsPerSec: number) {
+  const { path, stream } = parseAudioKey(key);
   const e = openInput(path);
-  const track = await e.audio;
+  const track = stream === null ? await e.audio : ((await e.input.getAudioTracks())[stream] ?? null);
   if (!track || !(await track.canDecode())) {
     ctx.postMessage({ id, done: true, result: null });
     return;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Videos with more than one audio stream no longer play their sound twice. Each audio stream used to become its own linked clip while every clip played the first stream, so an iPhone video with spatial audio, or a file with a surround alternate, sounded doubled. Now only the main stream and true multitrack siblings (same codec and layout, as OBS and field recorders write) are placed, each clip plays the stream it names, and the inspector lists the streams that were left out. Existing projects play the right stream on each clip; delete an extra clip if one is left over.
+- Files whose audio includes a stream FFmpeg can't decode (Apple spatial audio) now convert for playback instead of failing.
+- Timeline waveforms show the stream each clip plays.
+
 ## 0.2.0
 
 - Photo mode (early): choose Photo on the start screen, or Open an image, for a layered picture instead of a timeline. Layers panel with image, text, color fill and adjustment layers, drag to reorder, show and hide, lock, blend mode and opacity; the inspector, color grade and effects work on the selected layer. Image, Export image saves PNG (keeps transparency), JPEG or WebP at 25 to 100% size. Canvas size and background (white, black, transparent or any color) can change at any time and undo.

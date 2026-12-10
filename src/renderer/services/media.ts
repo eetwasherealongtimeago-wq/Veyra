@@ -4,12 +4,13 @@
  * GPU decoder can't play (ProRes, DNx, MPEG-2, 10-bit H.264…).
  */
 import type { Draft } from 'immer';
-import type { MediaItem, Project } from '@core/model';
+import type { MediaAudioTrack, MediaItem, Project } from '@core/model';
 import { rateFromFloat, secondsToTime, type Rational } from '@core/time';
 import { uid } from '@core/ids';
 import { createBin } from '@core/factory';
 import type { FfmpegCapabilities, ProbeResult } from '@shared/ipc';
 import { mbProbe, computePeaks, type MbProbe, type Peaks } from '@engine/analysis';
+import { clipAudioKey, decodableAudioStreams, mainAudioStream } from '@core/audiostreams';
 import { act, store } from '../state/project';
 import { toast, upsertJob, removeJob } from '../state/editor';
 import { transcode } from './jobs';
@@ -133,9 +134,22 @@ export async function inspect(path: string): Promise<ProbeInfo> {
     }
   }
   if (audioStreams.length || mb?.audio) {
-    const a = audioStreams[0];
-    info.audio = { sampleRate: a?.sampleRate ?? mb?.audio?.sampleRate ?? 48000, channels: a?.channels ?? mb?.audio?.channels ?? 2, codec: a?.codec ?? mb?.audio?.codec ?? 'unknown', streams: Math.max(1, audioStreams.length) };
-    if (mb?.audio && !mb.audio.canDecode) {
+    // per-stream details; FFmpeg's view when present, otherwise the demuxer's
+    const tracks: MediaAudioTrack[] = audioStreams.length
+      ? audioStreams.map((s) => ({ codec: s.codec, channels: s.channels ?? 2, ...(s.isDefault ? { default: true } : {}), ...(s.language && s.language !== 'und' ? { language: s.language } : {}) }))
+      : (mb?.audioTracks ?? []).map((t) => ({ codec: t.codec ?? 'unknown', channels: t.channels, ...(t.default ? { default: true } : {}) }));
+    const main = mainAudioStream(tracks);
+    const a = audioStreams[main];
+    const mbMain = mb?.audioTracks?.[main] ?? mb?.audio;
+    info.audio = {
+      sampleRate: a?.sampleRate ?? mb?.audio?.sampleRate ?? 48000,
+      channels: a?.channels ?? mbMain?.channels ?? 2,
+      codec: a?.codec ?? mbMain?.codec ?? 'unknown',
+      streams: Math.max(1, audioStreams.length, mb?.audioTracks?.length ?? 0),
+      ...(tracks.length > 1 ? { tracks } : {}),
+    };
+    // only the main stream has to decode; alternates are left out (see core/audiostreams)
+    if (mbMain && !mbMain.canDecode) {
       info.decodable = false;
       info.reason ??= `${info.audio.codec.toUpperCase()} audio needs conversion`;
     }
@@ -262,14 +276,17 @@ export function ensurePlayable(mediaId: string): Promise<void> {
       return;
     }
     const still = m.kind === 'image';
-    const out = await cacheFile('proxies', m.fingerprint, still ? '.png' : m.kind === 'audio' ? '.wav' : '.opt.mp4');
+    // leave out audio streams FFmpeg can't decode (iPhone spatial audio), or the whole conversion fails
+    const audio = m.kind === 'audio' ? (m.audio?.tracks ? [mainAudioStream(m.audio.tracks)] : undefined) : decodableAudioStreams(m.audio);
+    const tag = audio ? `.a${audio.join('-')}` : '';
+    const out = await cacheFile('proxies', m.fingerprint, still ? '.png' : m.kind === 'audio' ? `${tag}.wav` : `${tag}.opt.mp4`);
     if (await window.veyra.fs.stat(out)) {
-      setOptimized(mediaId, out);
+      setOptimized(mediaId, out, audio);
       return;
     }
     try {
-      await transcode({ input: m.path, output: out, preset: still ? 'still' : m.kind === 'audio' ? 'audio-wav' : 'optimized' }, `Optimizing ${m.name}`);
-      setOptimized(mediaId, out);
+      await transcode({ input: m.path, output: out, preset: still ? 'still' : m.kind === 'audio' ? 'audio-wav' : 'optimized', audio }, `Optimizing ${m.name}`);
+      setOptimized(mediaId, out, audio);
     } catch (e) {
       if ((e as Error).message !== 'Cancelled') toast(`Couldn't convert ${m.name} for playback`, 'error');
     }
@@ -278,14 +295,14 @@ export function ensurePlayable(mediaId: string): Promise<void> {
   return run;
 }
 
-function setOptimized(mediaId: string, path: string) {
+function setOptimized(mediaId: string, path: string, audioMap?: number[]) {
   const m = store.state.media[mediaId];
   if (!m) return;
   act(
     'Optimized media ready',
     (p) => {
       const d = p.media[mediaId];
-      if (d) d.optimized = { path, width: m.video?.width ?? 0, height: m.video?.height ?? 0, createdAt: Date.now() };
+      if (d) d.optimized = { path, width: m.video?.width ?? 0, height: m.video?.height ?? 0, createdAt: Date.now(), ...(audioMap ? { audioMap } : {}) };
     },
     { history: false },
   );
@@ -297,7 +314,7 @@ export async function createProxy(mediaId: string): Promise<void> {
   if (!m || m.kind !== 'video') return;
   const out = await cacheFile('proxies', m.fingerprint, '.proxy.mp4');
   try {
-    if (!(await window.veyra.fs.stat(out))) await transcode({ input: m.path, output: out, preset: 'proxy' }, `Proxy for ${m.name}`);
+    if (!(await window.veyra.fs.stat(out))) await transcode({ input: m.path, output: out, preset: 'proxy', audio: decodableAudioStreams(m.audio) }, `Proxy for ${m.name}`);
     const w = Math.min(1280, m.video?.width ?? 1280);
     act(
       'Proxy ready',
@@ -320,14 +337,17 @@ export function playablePath(m: MediaItem): string {
 
 const peaksMem = new Map<string, Promise<Peaks | null>>();
 /** Waveform peaks, cached in memory and on disk by fingerprint. */
-export function peaksFor(m: MediaItem): Promise<Peaks | null> {
-  const key = `${m.fingerprint}:${m.audio ? 'a' : ''}`;
+export function peaksFor(m: MediaItem, stream = 0): Promise<Peaks | null> {
+  const key = `${m.fingerprint}:${m.audio ? 'a' : ''}:${stream}`;
   let pr = peaksMem.get(key);
   if (pr) return pr;
   pr = (async () => {
     if (!m.audio) return null;
     if (!m.decodable && !m.optimized) return null;
-    const file = await cacheFile('peaks', m.fingerprint, '.peaks');
+    const source = clipAudioKey(m, stream, playablePath(m), m.optimized);
+    if (source === null) return null;
+    // stream 0 keeps the cache name older versions wrote
+    const file = await cacheFile('peaks', m.fingerprint, stream ? `.s${stream}.peaks` : '.peaks');
     try {
       const st = await window.veyra.fs.stat(file);
       if (st && st.size > 8) {
@@ -340,7 +360,7 @@ export function peaksFor(m: MediaItem): Promise<Peaks | null> {
     } catch {
       /* recompute */
     }
-    const pk = await computePeaks(playablePath(m), 200).catch(() => null);
+    const pk = await computePeaks(source, 200).catch(() => null);
     if (pk) {
       const out = new Uint8Array(4 + pk.data.byteLength);
       new DataView(out.buffer).setFloat32(0, pk.binsPerSec, true);

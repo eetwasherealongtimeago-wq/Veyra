@@ -1,11 +1,12 @@
 /** Inspector: properties of whatever is selected (clip, transition, media item or sequence). */
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Draft } from 'immer';
-import type { Clip, Effect, MediaItem, Param, Sequence, TextStyle, Transition, BlendMode, FitMode, Interp } from '@core/model';
+import type { Clip, Effect, MediaAudioInfo, MediaItem, Param, Sequence, TextStyle, Transition, BlendMode, FitMode, Interp } from '@core/model';
 import { EFFECTS, EFFECT_MAP, BLEND_MODES, TRANSITIONS, type ParamSpec } from '@core/effects';
 import { createEffect } from '@core/effects';
 import { isVisibleColor, parseColor, toHex } from '@core/color';
 import { renameLayer } from '@core/photo';
+import { audioStreamsToPlace, usableAudioCodec } from '@core/audiostreams';
 import { evalParam, evalAny, isAnimated, setParamAt, toggleAnimation, removeKeyAt } from '@core/params';
 import { FLICKS, formatTimecode, frameDuration, rateLabel, formatDuration, type Time } from '@core/time';
 import { fixTransitions, clipEnd } from '@core/timeline';
@@ -280,14 +281,14 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
         <Section title="Audio">
           <ParamField seq={seq} clip={audioClip} ids={aIds} acc={(c) => c.audio?.gain} label="Gain" min={-60} max={24} unit=" dB" def={0} step={0.1} precision={1} />
           <ParamField seq={seq} clip={audioClip} ids={aIds} acc={(c) => c.audio?.pan} label="Pan" min={-1} max={1} def={0} step={0.01} precision={2} />
-          {media?.audio && media.audio.channels > 1 && (
+          {media?.audio && streamChannels(media.audio, audioClip.audio!.stream) > 1 && (
             <Row label="Channels">
-              <Select<number> value={audioClip.audio!.channel} options={[{ value: -1, label: 'Stereo (as recorded)' }, ...Array.from({ length: Math.min(8, media.audio.channels) }, (_, i) => ({ value: i, label: `Channel ${i + 1} only (mono)` }))]} onChange={(v) => actSeq('Audio channels', (s) => { for (const id of aIds) s.clips[id].audio!.channel = v; })} />
+              <Select<number> value={audioClip.audio!.channel} options={[{ value: -1, label: 'Stereo (as recorded)' }, ...Array.from({ length: Math.min(8, streamChannels(media.audio, audioClip.audio!.stream)) }, (_, i) => ({ value: i, label: `Channel ${i + 1} only (mono)` }))]} onChange={(v) => actSeq('Audio channels', (s) => { for (const id of aIds) s.clips[id].audio!.channel = v; })} />
             </Row>
           )}
           {media?.audio && media.audio.streams > 1 && (
             <Row label="Stream">
-              <Select<number> value={audioClip.audio!.stream} options={Array.from({ length: media.audio.streams }, (_, i) => ({ value: i, label: `Audio stream ${i + 1}` }))} onChange={(v) => actSeq('Audio stream', (s) => { for (const id of aIds) s.clips[id].audio!.stream = v; })} />
+              <Select<number> value={audioClip.audio!.stream} options={Array.from({ length: media.audio.streams }, (_, i) => ({ value: i, label: streamLabel(media.audio!, i) }))} onChange={(v) => actSeq('Audio stream', (s) => { for (const id of aIds) s.clips[id].audio!.stream = v; })} />
             </Row>
           )}
         </Section>
@@ -623,7 +624,11 @@ function MediaInfo({ m }: { m: MediaItem }) {
     rows.push(['Codec', `${codecLabel(m.video.codec)}${m.video.bitDepth > 8 ? `, ${m.video.bitDepth}-bit` : ''}${m.video.hasAlpha ? ', alpha' : ''}`]);
     if (m.video.colorTransfer || m.video.colorPrimaries) rows.push(['Color', [m.video.colorPrimaries, m.video.colorTransfer].filter(Boolean).join(' / ')]);
   }
-  if (m.audio) rows.push(['Audio', `${codecLabel(m.audio.codec)}, ${m.audio.sampleRate / 1000} kHz, ${m.audio.channels} ch${m.audio.streams > 1 ? `, ${m.audio.streams} streams` : ''}`]);
+  if (m.audio) {
+    rows.push(['Audio', `${codecLabel(m.audio.codec)}, ${m.audio.sampleRate / 1000} kHz, ${m.audio.channels} ch${m.audio.streams > 1 ? `, ${m.audio.streams} streams` : ''}`]);
+    const placed = audioStreamsToPlace(m.audio);
+    if (m.audio.streams > placed.length) rows.push(['Left out', m.audio.tracks!.map((_, i) => i).filter((i) => !placed.includes(i)).map((i) => streamLabel(m.audio!, i)).join(', ')]);
+  }
   rows.push(['Size', `${(m.size / 1048576).toFixed(1)} MB`]);
   if (m.timecodeStart) rows.push(['Start timecode', m.timecodeStart]);
   return (
@@ -717,3 +722,16 @@ function SequenceInfo({ seq }: { seq: Sequence }) {
 }
 
 export type { Time };
+
+/** Channel count of one audio stream of a file. */
+function streamChannels(a: MediaAudioInfo, stream: number): number {
+  return a.tracks?.[stream]?.channels ?? a.channels;
+}
+
+/** "Stream 2: AAC, 4 ch" with a note when nothing can decode it. */
+function streamLabel(a: MediaAudioInfo, i: number): string {
+  const t = a.tracks?.[i];
+  if (!t) return `Stream ${i + 1}`;
+  const codec = usableAudioCodec(t.codec) ? codecLabel(t.codec) : 'unsupported codec';
+  return `Stream ${i + 1}: ${codec}, ${t.channels} ch${t.language ? `, ${t.language}` : ''}`;
+}

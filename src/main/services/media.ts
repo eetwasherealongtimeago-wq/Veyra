@@ -94,6 +94,7 @@ export async function probe(path: string): Promise<ProbeResult> {
       durationSec: s.duration ? Number(s.duration) : undefined,
       bitRate: s.bit_rate ? Number(s.bit_rate) : undefined,
       language: s.tags?.language,
+      ...(s.disposition?.default ? { isDefault: true } : {}),
       // VFR heuristic: nominal and average rates disagree by >1 %
       ...(r && avg && Math.abs(r[0] / r[1] - avg[0] / avg[1]) / (r[0] / r[1]) > 0.01 ? { vfr: true } : {}),
       ...(s.disposition?.attached_pic ? { attachedPic: true } : {}),
@@ -128,22 +129,36 @@ function broadcast(p: JobProgress) {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send('media:jobProgress', p);
 }
 
-const PRESETS: Record<string, (o: { input: string; output: string; startSec?: number; durationSec?: number }) => string[]> = {
+type PresetOpts = { input: string; output: string; startSec?: number; durationSec?: number; audio?: number[] };
+
+/** `-map` arguments for the audio streams to keep: the listed ones, or all. */
+function mapAudio(audio: number[] | undefined): string[] {
+  if (!audio) return ['-map', '0:a?'];
+  return audio.filter((i) => Number.isInteger(i) && i >= 0).flatMap((i) => ['-map', `0:a:${i}`]);
+}
+
+/** The one audio stream a single-stream preset reads. */
+function firstAudio(audio: number[] | undefined): string {
+  const i = audio?.[0];
+  return `0:a:${Number.isInteger(i) && i! >= 0 ? i : 0}`;
+}
+
+const PRESETS: Record<string, (o: PresetOpts) => string[]> = {
   // Lightweight edit proxy: half-res-ish H.264, short GOP for responsive scrubbing.
-  proxy: ({ input, output }) => [
-    '-i', input, '-map', '0:v:0', '-map', '0:a?', '-vf', "scale='min(1280,iw)':-2:flags=bicubic,format=yuv420p",
+  proxy: ({ input, output, audio }) => [
+    '-i', input, '-map', '0:v:0', ...mapAudio(audio), '-vf', "scale='min(1280,iw)':-2:flags=bicubic,format=yuv420p",
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', '12', '-bf', '0',
     '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', output,
   ],
   // Full-resolution, near-lossless H.264 for codecs the GPU decoder can't read (ProRes, DNx, MPEG-2…).
-  optimized: ({ input, output }) => [
-    '-i', input, '-map', '0:v:0', '-map', '0:a?', '-vf', 'format=yuv420p',
+  optimized: ({ input, output, audio }) => [
+    '-i', input, '-map', '0:v:0', ...mapAudio(audio), '-vf', 'format=yuv420p',
     '-c:v', 'libx264', '-preset', 'fast', '-crf', '14', '-g', '15', '-bf', '0',
     '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', output,
   ],
-  'audio-wav': ({ input, output }) => ['-i', input, '-map', '0:a:0', '-c:a', 'pcm_f32le', '-ar', '48000', output],
+  'audio-wav': ({ input, output, audio }) => ['-i', input, '-map', firstAudio(audio), '-c:a', 'pcm_f32le', '-ar', '48000', output],
   // Speech recognition input: 16 kHz mono float samples, no header.
-  speech: ({ input, output }) => ['-i', input, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 'f32le', output],
+  speech: ({ input, output, audio }) => ['-i', input, '-map', firstAudio(audio), '-ac', '1', '-ar', '16000', '-f', 'f32le', output],
   still: ({ input, output, startSec }) => ['-ss', String(startSec ?? 0), '-i', input, '-frames:v', '1', output],
 };
 
@@ -168,7 +183,7 @@ function runFfmpeg(args: string[], output: string, durationSec: number | null, j
 export function registerMediaIpc(): void {
   ipcMain.handle('media:probe', (_e, path: string) => probe(path));
   ipcMain.handle('media:ffmpeg', () => ffmpegCaps());
-  ipcMain.handle('media:transcode', async (_e, opts: { input: string; output: string; preset: string; startSec?: number; durationSec?: number }) => {
+  ipcMain.handle('media:transcode', async (_e, opts: PresetOpts & { preset: string }) => {
     const preset = PRESETS[opts.preset];
     if (!preset) throw new Error(`Unknown preset ${opts.preset}`);
     await fsp.mkdir(dirname(opts.output), { recursive: true });

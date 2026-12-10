@@ -67,6 +67,8 @@ export interface ProbeStream {
   durationSec?: number;
   bitRate?: number;
   language?: string;
+  /** Container marks it as the default stream of its type. */
+  isDefault?: boolean;
   /** Variable frame rate detected (r_frame_rate and avg_frame_rate disagree). */
   vfr?: boolean;
 }
@@ -292,7 +294,7 @@ export interface VeyraAPI {
   media: {
     probe(path: string): Promise<ProbeResult>;
     ffmpeg(): Promise<FfmpegCapabilities>;
-    transcode(opts: { input: string; output: string; preset: 'proxy' | 'optimized' | 'audio-wav' | 'still' | 'speech'; startSec?: number; durationSec?: number }): Promise<string>;
+    transcode(opts: { input: string; output: string; preset: 'proxy' | 'optimized' | 'audio-wav' | 'still' | 'speech'; startSec?: number; durationSec?: number; /** Audio-relative stream indices to keep (default: all, or the first for audio-wav and speech). */ audio?: number[] }): Promise<string>;
     cancelJob(jobId: string): Promise<void>;
     onJobProgress(cb: (p: JobProgress) => void): () => void;
     /** Pipe raw frames into ffmpeg for pro-codec export. */

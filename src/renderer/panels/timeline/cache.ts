@@ -120,11 +120,11 @@ function flushQueue() {
 
 /* ---- waveform peaks ---- */
 const peaks = new Map<string, Peaks | null>();
-export function peaksOf(m: MediaItem): Peaks | null {
-  const key = `${m.fingerprint}:${playablePath(m)}`;
+export function peaksOf(m: MediaItem, stream = 0): Peaks | null {
+  const key = `${m.fingerprint}:${playablePath(m)}:${stream}`;
   if (peaks.has(key)) return peaks.get(key) ?? null;
   peaks.set(key, null);
-  void peaksFor(m).then((p) => {
+  void peaksFor(m, stream).then((p) => {
     if (p) {
       peaks.set(key, p);
       notify();

@@ -4,6 +4,7 @@
  */
 import { AudioBufferSink, type InputAudioTrack } from 'mediabunny';
 import { openInput } from '../decode/inputs';
+import { parseAudioKey } from '@core/audiostreams';
 
 export const CHUNK_SEC = 2;
 const MAX_CHUNKS = 160;
@@ -19,23 +20,25 @@ interface TrackInfo {
 const tracks = new Map<string, Promise<TrackInfo | null>>();
 const chunks = new Map<string, AudioBuffer | Promise<AudioBuffer | null> | null>();
 
-function trackFor(path: string): Promise<TrackInfo | null> {
-  let p = tracks.get(path);
+/** `key` is a file path, or a path naming one of its streams (see `audioKey`). */
+function trackFor(key: string): Promise<TrackInfo | null> {
+  let p = tracks.get(key);
   if (!p) {
+    const { path, stream } = parseAudioKey(key);
     p = (async () => {
       try {
         const entry = openInput(path);
-        const track = await entry.audio;
+        const track = stream === null ? await entry.audio : ((await entry.input.getAudioTracks())[stream] ?? null);
         if (!track) return null;
         if (!(await track.canDecode())) return null;
         const duration = await entry.input.computeDuration();
         return { track, sink: new AudioBufferSink(track), sampleRate: track.sampleRate, channels: track.numberOfChannels, duration };
       } catch (err) {
-        console.warn('audio open failed', path, err);
+        console.warn('audio open failed', path, stream, err);
         return null;
       }
     })();
-    tracks.set(path, p);
+    tracks.set(key, p);
   }
   return p;
 }
@@ -144,6 +147,6 @@ export function forgetAudio(path?: string) {
     chunks.clear();
     return;
   }
-  tracks.delete(path);
-  for (const k of [...chunks.keys()]) if (k.startsWith(path + '|')) chunks.delete(k);
+  for (const k of [...tracks.keys()]) if (parseAudioKey(k).path === path) tracks.delete(k);
+  for (const k of [...chunks.keys()]) if (parseAudioKey(k.slice(0, k.lastIndexOf('|'))).path === path) chunks.delete(k);
 }

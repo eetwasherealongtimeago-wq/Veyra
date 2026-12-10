@@ -8,6 +8,7 @@ import type { Clip, Effect, MediaItem, Project, Sequence, Track, Transition } fr
 import { dbToGain, evalParam } from '@core/params';
 import { FLICKS, type Time } from '@core/time';
 import { clipEnd, transitionRange } from '@core/timeline';
+import { clipAudioKey } from '@core/audiostreams';
 import processorsUrl from './processors.ts?worker&url';
 import rnnoiseUrl from '@jitsi/rnnoise-wasm/dist/rnnoise.wasm?url';
 import { CHUNK_SEC, getChunk, peekChunk } from './decoder';
@@ -389,6 +390,7 @@ export class MixGraph {
 
 export interface AudioClipPlan {
   clip: Clip;
+  /** Decoder key: the file, or one stream of it (see `audioKey`). */
   path: string;
   /** Audible timeline range including transition overlap. */
   from: Time;
@@ -420,7 +422,10 @@ export function planAudio(project: Project, seq: Sequence, a: Time, b: Time, med
       }
     }
     if (to <= a || from >= b) continue;
-    plans.push({ clip: c, path: mediaPath(m), from, to, fades });
+    // each clip decodes the stream it points at, not the file's first one
+    const key = clipAudioKey(m, c.audio.stream ?? 0, mediaPath(m), m.optimized);
+    if (key === null) continue;
+    plans.push({ clip: c, path: key, from, to, fades });
   }
   return plans;
 }

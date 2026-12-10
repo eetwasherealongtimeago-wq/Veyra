@@ -1,6 +1,7 @@
 /**
  * Editing operations shared by shortcuts, menus and panels. Each is one undo step.
  */
+import { audioStreamsToPlace } from '@core/audiostreams';
 import type { Draft } from 'immer';
 import type { Clip, MediaItem, Project, Sequence, Track, TransitionKind } from '@core/model';
 import { FLICKS, frameDuration, type Time } from '@core/time';
@@ -93,13 +94,15 @@ function clipsFor(seq: Draft<Sequence>, m: MediaItem, start: Time, range = sourc
   const dur = Math.max(frame(seq as Sequence), Math.round(range.dur / frame(seq as Sequence)) * frame(seq as Sequence));
   if (m.kind !== 'audio' && vId) out.push(createMediaClip(m, vId, 'video', start, { in: range.in, duration: dur }));
   if (m.audio && m.kind !== 'image') {
-    const streams = Math.max(1, m.audio.streams);
-    // one clip per stream, on consecutive audio tracks starting at the first target
+    // one clip per placed stream (alternates such as spatial audio are left out),
+    // on consecutive audio tracks starting at the first target
+    const streams = audioStreamsToPlace(m.audio);
     const startIdx = Math.max(0, seq.audioTracks.findIndex((x) => x.id === aIds[0]));
-    for (let s = 0; s < streams; s++) {
-      let track = seq.audioTracks[startIdx + s];
+    for (let k = 0; k < streams.length; k++) {
+      const s = streams[k];
+      let track = seq.audioTracks[startIdx + k];
       if (!track) {
-        if (s > 0 && !forcedTracks) {
+        if (k > 0 && !forcedTracks) {
           track = createTrack('audio', seq.audioTracks.length) as Draft<Track>;
           addTrackTo(seq, track as Track);
         } else break;

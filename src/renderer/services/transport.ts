@@ -3,6 +3,7 @@
  * render worker is told the absolute time at which timeline time t0 is heard and
  * extrapolates from there, so picture and sound share one clock.
  */
+import { audioStreamsToPlace } from '@core/audiostreams';
 import type { MediaItem, Project, Sequence } from '@core/model';
 import { FLICKS, frameDuration, snapToFrame, type Time } from '@core/time';
 import { sequenceDuration } from '@core/timeline';
@@ -27,7 +28,7 @@ export function sourceProject(base: Project, m: MediaItem): Project {
     settings.width = m.video.height;
     settings.height = m.video.width;
   }
-  const seq = createSequence('Source', base.rootBinId, settings, { video: 1, audio: Math.max(1, Math.min(8, m.audio?.streams ?? 1)) });
+  const seq = createSequence('Source', base.rootBinId, settings, { video: 1, audio: Math.max(1, Math.min(8, audioStreamsToPlace(m.audio).length)) });
   seq.id = SOURCE_SEQ;
   const dur = m.kind === 'image' ? base.settings.stillDuration : m.duration;
   if (m.kind !== 'audio') {
@@ -35,8 +36,9 @@ export function sourceProject(base: Project, m: MediaItem): Project {
     seq.clips[c.id] = c;
   }
   if (m.audio) {
-    for (let s = 0; s < Math.min(seq.audioTracks.length, m.audio.streams || 1); s++) {
-      const c = createMediaClip(m, seq.audioTracks[s].id, 'audio', 0, { duration: dur, stream: s });
+    const streams = audioStreamsToPlace(m.audio);
+    for (let k = 0; k < Math.min(seq.audioTracks.length, streams.length); k++) {
+      const c = createMediaClip(m, seq.audioTracks[k].id, 'audio', 0, { duration: dur, stream: streams[k] });
       seq.clips[c.id] = c;
     }
   }

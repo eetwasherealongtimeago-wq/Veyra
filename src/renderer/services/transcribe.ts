@@ -2,6 +2,7 @@
  * Transcription (Whisper, on this computer) and captions built from transcripts. A transcript
  * belongs to the media item, so every clip cut from it shares it, in any sequence.
  */
+import { mainAudioStream } from '@core/audiostreams';
 import type { Draft } from 'immer';
 import type { Sequence } from '@core/model';
 import { aiModel, type AiModelId } from '@shared/ai';
@@ -45,7 +46,7 @@ export async function transcribeMedia(mediaId: string, model: WhisperId, languag
   const dir = await window.veyra.fs.cacheDir('temp');
   const pcm = `${dir}/speech-${mediaId}-${Date.now()}.f32`;
   try {
-    await transcode({ input: m.path, output: pcm, preset: 'speech' }, `Reading the audio of ${m.name}`);
+    await transcode({ input: m.path, output: pcm, preset: 'speech', audio: [mainAudioStream(m.audio.tracks ?? [])] }, `Reading the audio of ${m.name}`);
     const bytes = await window.veyra.fs.readBinary(pcm);
     const audio = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + (bytes.byteLength & ~3)));
     const r = await runAi({ task: 'transcribe', model, audio, ...(language !== 'auto' ? { language } : {}) }, { label: `Transcribing ${m.name}`, purpose: 'Transcription' });

@@ -41,10 +41,22 @@ export interface MediaVideoInfo {
 }
 
 export interface MediaAudioInfo {
+  /** Rate, channels and codec of the main stream (the one placed first). */
   sampleRate: number;
   channels: number;
   codec: string;
+  /** Number of audio streams in the file. Clips address them by `ClipAudio.stream`. */
   streams: number;
+  /** Per-stream details in file order, when the file has more than one (absent in older projects). */
+  tracks?: MediaAudioTrack[];
+}
+
+export interface MediaAudioTrack {
+  codec: string;
+  channels: number;
+  /** Marked as the default stream by the container. */
+  default?: boolean;
+  language?: string;
 }
 
 export interface ProxyInfo {
@@ -52,6 +64,8 @@ export interface ProxyInfo {
   width: number;
   height: number;
   createdAt: number;
+  /** For each audio stream in this file, the source stream it was made from (absent: same order as the source). */
+  audioMap?: number[];
 }
 
 export interface Marker {
@@ -261,6 +275,12 @@ export interface LayerMask {
   density: number;
   /** Softens the mask edge, in canvas pixels. */
   feather: number;
+  /**
+   * The mask raster sits centred on the canvas at its own size, moved by x, y canvas pixels
+   * (cropping the canvas moves it). Outside the raster the layer shows.
+   */
+  x?: number;
+  y?: number;
 }
 
 export interface VideoProps {
