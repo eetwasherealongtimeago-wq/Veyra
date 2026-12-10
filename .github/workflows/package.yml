@@ -18,7 +18,11 @@ jobs:
       matrix:
         include:
           - { os: macos-15, target: mac-arm64, builder: --mac --arm64 }
-          - { os: macos-15-intel, target: mac-x64, builder: --mac --x64 }
+          # GitHub's Intel macOS runners are VMs without a GPU, and SwiftShader's Vulkan
+          # backend can't start there, so WebGL2 is unavailable on that runner only.
+          # Every other self-test check still has to pass. (Real Intel Macs that run
+          # macOS 12+ have Metal GPUs.)
+          - { os: macos-15-intel, target: mac-x64, builder: --mac --x64, no-gpu: true }
           - { os: windows-latest, target: win-x64, builder: --win --x64 }
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
@@ -54,8 +58,13 @@ jobs:
           VEYRA_ZIP="$zip" VEYRA_ZIP_SHA256="$(shasum -a 256 "$zip" | awk '{print $1}')" VEYRA_INSTALL_DIR="$RUNNER_TEMP/Applications" VEYRA_NO_OPEN=1 sh install.sh
           app="$RUNNER_TEMP/Applications/Veyra.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          VEYRA_SELF_TEST_SHOT="$RUNNER_TEMP/screenshot-${{ matrix.target }}.png" "$app/Contents/MacOS/Veyra" --self-test | tee selftest.json
-          grep -q '"ok": true' selftest.json
+          VEYRA_SELF_TEST_OUT="$PWD/selftest.json" VEYRA_SELF_TEST_SHOT="$RUNNER_TEMP/screenshot-${{ matrix.target }}.png" "$app/Contents/MacOS/Veyra" --self-test || true
+          cat selftest.json
+          NO_GPU='${{ matrix.no-gpu }}' node -e '
+            const r = JSON.parse(require("fs").readFileSync("selftest.json", "utf8"));
+            const failures = r.failures.filter((f) => !(process.env.NO_GPU === "true" && f === "WebGL2 unavailable"));
+            if (failures.length) { console.error("Self-test failed:", failures.join("; ")); process.exit(1); }
+            if (!r.ok) console.log("::warning::No GPU on this runner: WebGL2 unavailable (expected here)");'
 
       - name: Install with install.ps1 and self-test (Windows)
         if: runner.os == 'Windows'

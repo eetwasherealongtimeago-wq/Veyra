@@ -139,7 +139,10 @@ export const COMMANDS: Command[] = [
   { id: 'view.shortcuts', label: 'Keyboard shortcuts…', group: 'Help', keys: ['Mod+Alt+K'], run: () => useEditor.setState({ dialog: { kind: 'shortcuts' } }), global: true },
   { id: 'view.fullscreen', label: 'Full screen', group: 'Workspace', keys: isMac ? ['Mod+Ctrl+F'] : ['F11'], run: () => window.veyra.window.toggleFullscreen(), global: true },
   { id: 'app.about', label: 'About Veyra', group: 'Help', run: () => useEditor.setState({ dialog: { kind: 'about' } }) },
-  { id: 'app.checkUpdates', label: 'Check for updates…', group: 'Help', run: () => useEditor.setState({ dialog: { kind: 'settings', tab: 'updates' } }) },
+  { id: 'app.checkUpdates', label: 'Check for updates…', group: 'Help', run: () => {
+      useEditor.setState({ dialog: { kind: 'settings', tab: 'updates' } });
+      void window.veyra.updater.check().catch(() => {}); // the Updates tab shows the result or the error
+    } },
 ];
 
 function goMark(which: 'in' | 'out') {
