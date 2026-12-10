@@ -7,7 +7,7 @@ Electron video editor (Windows, macOS). GPL-3.0. No server: accounts, telemetry 
 - `npm run dev`: run with hot reload. `npm run build`: bundle into `out/`.
 - `npm run typecheck`, `npm test` (vitest, `tests/`).
 - E2E (Playwright drives the built app, `e2e/`): `npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test --trace off`. Needs `ffmpeg` on PATH.
-- `electron . --self-test`: hidden window, checks FFmpeg encoders, WebGL2, isolation and H.264 decode, prints JSON, exits 0/1. Install scripts and CI rely on it.
+- `electron . --self-test`: hidden window, checks FFmpeg encoders, WebGL2, isolation and H.264 decode, prints JSON, exits 0/1. Install scripts and CI rely on it. `VEYRA_SELF_TEST_SHOT=<png>` also saves a screenshot (CI uploads one per OS as `screenshot-<target>`).
 - `node scripts/fetch-ffmpeg.mjs [target]` then `npx electron-builder`: package into `dist/`. FFmpeg sources are in `scripts/ffmpeg-sources.json`.
 - `--smoke` exposes `window.__veyra` (store, transports, engine) for test scripts.
 
@@ -26,6 +26,7 @@ Electron video editor (Windows, macOS). GPL-3.0. No server: accounts, telemetry 
 - Every control must work end to end. Verify UI changes by launching the app and screenshotting, not only by tests.
 - Main imports only `electron` and `node:*`; everything else is bundled, so all npm packages are devDependencies.
 - User files are written atomically (`src/main/atomic.ts`).
+- No network requests the user didn't ask for: Chromium background services and dictionary downloads are disabled in `src/main/index.ts`. Without a GPU, WebGL falls back to SwiftShader and the UI says so (`services/gpu.ts`).
 
 ## Releases
 
