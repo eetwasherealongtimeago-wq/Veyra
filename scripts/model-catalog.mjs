@@ -19,7 +19,7 @@ const MODELS = [
   { id: 'whisper-small', repo: 'onnx-community/whisper-small_timestamped', files: ['config.json', 'generation_config.json', 'preprocessor_config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx'] },
   { id: 'whisper-turbo', repo: 'onnx-community/whisper-large-v3-turbo_timestamped', files: ['config.json', 'generation_config.json', 'preprocessor_config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/encoder_model_q4f16.onnx', 'onnx/decoder_model_merged_q4f16.onnx'] },
   { id: 'slimsam', repo: 'Xenova/slimsam-77-uniform', files: ['config.json', 'preprocessor_config.json', 'onnx/vision_encoder_quantized.onnx', 'onnx/prompt_encoder_mask_decoder_quantized.onnx'] },
-  { id: 'modnet', repo: 'Xenova/modnet', files: ['config.json', 'preprocessor_config.json', 'onnx/model_quantized.onnx'] },
+  { id: 'modnet', repo: 'Xenova/modnet', files: ['config.json', 'preprocessor_config.json', 'onnx/model_fp16.onnx'] },
   { id: 'birefnet-lite', repo: 'onnx-community/BiRefNet_lite-ONNX', files: ['config.json', 'preprocessor_config.json', 'onnx/model_fp16.onnx'] },
   { id: 'migan', repo: 'anyisalin/migan-onnx', files: ['onnx/migan_pipeline.onnx'] },
   { id: 'lama', repo: 'opencv/inpainting_lama', files: ['inpainting_lama_2025jan.onnx'] },

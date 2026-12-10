@@ -64,6 +64,20 @@ export const EFFECTS: EffectSpec[] = [
   { type: 'glow', name: 'Glow', category: 'Stylize', target: 'video', description: 'Bloom around bright areas.', params: [n('threshold', 'Threshold', 0.7, 0, 1, { step: 0.01 }), n('radius', 'Radius', 20, 1, 200, { unit: 'px' }), n('intensity', 'Intensity', 60, 0, 300)] },
   // ── Keying
   { type: 'chromaKey', name: 'Chroma key', category: 'Keying', target: 'video', description: 'Remove a green/blue screen.', params: [color('key', 'Key color', '#00b140'), n('similarity', 'Similarity', 0.12, 0, 0.5, { step: 0.005 }), n('smoothness', 'Smoothness', 0.08, 0, 0.5, { step: 0.005 }), n('spill', 'Spill suppression', 0.6, 0, 1, { step: 0.01 }), bool('showMatte', 'Show matte', false)] },
+  {
+    type: 'aiMask',
+    name: 'Subject mask',
+    category: 'Keying',
+    target: 'video',
+    description: 'Separates people or the main subject from the background with AI, without a green screen. Analyze the clip once; the mask then plays in real time.',
+    params: [
+      { key: 'model', label: 'Find', kind: 'enum', default: 'modnet', options: [{ value: 'modnet', label: 'People' }, { value: 'birefnet-lite', label: 'Main subject (slower)' }], animatable: false },
+      { key: 'output', label: 'Keep', kind: 'enum', default: 'subject', options: [{ value: 'subject', label: 'Subject' }, { value: 'background', label: 'Background' }, { value: 'matte', label: 'Show mask' }], animatable: false },
+      n('choke', 'Shrink', 0, -40, 40, { unit: 'px', step: 0.5 }),
+      n('feather', 'Feather', 2, 0, 100, { softMax: 30, unit: 'px', step: 0.5 }),
+      { key: 'mask', label: 'Analysis', kind: 'enum', default: '', options: [], animatable: false },
+    ],
+  },
   { type: 'lumaKey', name: 'Luma key', category: 'Keying', target: 'video', description: 'Key by brightness.', params: [n('threshold', 'Threshold', 0.1, 0, 1, { step: 0.01 }), n('softness', 'Softness', 0.05, 0, 0.5, { step: 0.01 }), bool('invert', 'Key out brights', false)] },
   // ── Stylize
   { type: 'vignette', name: 'Vignette', category: 'Stylize', target: 'video', description: 'Darken or lighten the frame edges.', params: [n('amount', 'Amount', 40, -100, 100), n('size', 'Size', 0.55, 0, 1.5, { step: 0.01 }), n('feather', 'Feather', 0.5, 0, 1, { step: 0.01 }), n('roundness', 'Roundness', 1, 0, 1, { step: 0.01 })] },

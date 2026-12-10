@@ -23,6 +23,7 @@ import * as S from '../gl/shaders';
 import { openInput, mediaUrl } from '../decode/inputs';
 import { VideoReader, covers, type FrameInfo } from '../decode/videoReader';
 import { renderText } from './text';
+import { inflate, maskFrameAt, maskHeaderSize, parseMaskHeader, unpackMaskFrame, type MaskHeader } from '@core/maskfile';
 
 export interface ViewParams {
   /** 0 = fit to canvas, otherwise zoom factor relative to 1:1 pixels */
@@ -66,6 +67,10 @@ export class Renderer {
   private luts = new Map<string, { tex: WebGLTexture; size: number } | 'loading' | 'error'>();
   private curveTex = new Map<string, WebGLTexture>();
   private textTex = new Map<string, SourceTex & { stamp: string }>();
+  /** AI mask files: header per path, decoded frames by path#index (a small LRU). */
+  private maskFiles = new Map<string, MaskHeader | 'loading' | 'error'>();
+  private maskTex = new Map<string, { tex: WebGLTexture; w: number; h: number } | 'loading'>();
+  private maskShown = new Map<string, { tex: WebGLTexture; w: number; h: number }>();
   private scopeTarget: Target | null = null;
   private yuvTarget: Target | null = null;
   private scopeVao: WebGLVertexArrayObject;
@@ -89,6 +94,7 @@ export class Renderer {
     const mk = (name: string, fs: string, vs = VERT_FULLSCREEN) => (this.P[name] = compile(gl, vs, fs, name));
     mk('copy', S.FS_COPY);
     mk('straight', S.FS_STRAIGHT);
+    mk('matte', S.FS_MATTE);
     mk('import', S.FS_IMPORT);
     mk('solid', S.FS_SOLID);
     mk('layer', S.FS_LAYER);
@@ -335,6 +341,86 @@ export class Renderer {
 
   // ─── layers ──────────────────────────────────────────────────────────────
 
+  /** A mask file's header, read with two small range requests the first time it's asked for. */
+  private maskHeader(path: string): MaskHeader | 'loading' | 'error' {
+    const cur = this.maskFiles.get(path);
+    if (cur) return cur;
+    this.maskFiles.set(path, 'loading');
+    void (async () => {
+      try {
+        const url = mediaUrl(path);
+        const first = await fetch(url, { headers: { range: `bytes=0-${maskHeaderSize(0) - 1}` } });
+        if (!first.ok) throw new Error(`HTTP ${first.status}`);
+        const count = new DataView(await first.arrayBuffer()).getUint32(24, true);
+        const res = await fetch(url, { headers: { range: `bytes=0-${maskHeaderSize(count) - 1}` } });
+        this.maskFiles.set(path, parseMaskHeader(await res.arrayBuffer()));
+      } catch {
+        this.maskFiles.set(path, 'error');
+      }
+      this.onInvalidate();
+    })();
+    return 'loading';
+  }
+
+  private loadMaskFrame(path: string, h: MaskHeader, i: number) {
+    const key = `${path}#${i}`;
+    if (this.maskTex.has(key)) return;
+    this.maskTex.set(key, 'loading');
+    void (async () => {
+      try {
+        const res = await fetch(mediaUrl(path), { headers: { range: `bytes=${h.offsets[i]}-${h.offsets[i + 1] - 1}` } });
+        const px = await inflate(new Uint8Array(await res.arrayBuffer()));
+        if (h.filter === 1) unpackMaskFrame(px, h.width);
+        if (!this.maskTex.has(key)) return;
+        const gl = this.gl;
+        const tex = makeTexture(gl);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, h.width, h.height, 0, gl.RED, gl.UNSIGNED_BYTE, px);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        this.maskTex.set(key, { tex, w: h.width, h: h.height });
+        // Keep a few dozen frames around playback position.
+        if (this.maskTex.size > 48) {
+          for (const [k, v] of this.maskTex) {
+            if (this.maskTex.size <= 40) break;
+            if (v === 'loading' || [...this.maskShown.values()].includes(v)) continue;
+            gl.deleteTexture(v.tex);
+            this.maskTex.delete(k);
+          }
+        }
+      } catch {
+        this.maskTex.delete(key);
+      }
+      this.onInvalidate();
+    })();
+  }
+
+  /**
+   * The mask for a source time: the exact frame when it's loaded, otherwise (while playing) the
+   * last one shown, so a mask arriving a frame late doesn't flash the whole picture.
+   * 'missing' when the file can't be read or doesn't cover the time.
+   */
+  private maskAt(path: string, srcT: number, exact: boolean): { tex: WebGLTexture; w: number; h: number } | 'missing' | null {
+    const h = this.maskHeader(path);
+    if (h === 'error') return 'missing';
+    if (h === 'loading') return null;
+    const i = maskFrameAt(h, srcT);
+    if (i < 0) return 'missing';
+    for (let k = i; k < Math.min(h.count, i + (this.playing ? 6 : 1)); k++) this.loadMaskFrame(path, h, k);
+    const cur = this.maskTex.get(`${path}#${i}`);
+    if (cur && cur !== 'loading') {
+      this.maskShown.set(path, cur);
+      return cur;
+    }
+    return exact ? null : (this.maskShown.get(path) ?? null);
+  }
+
+  /** Whether the mask for a source time is ready (export waits for it). Throws if it never will be. */
+  maskReady(path: string, srcT: number): boolean {
+    const r = this.maskAt(path, srcT, true);
+    if (r === 'missing') throw new Error('A subject mask is missing or doesn’t cover the whole clip. Select the clip and click Analyze in its Subject mask effect');
+    return !!r;
+  }
+
   /** Import a source texture into a premultiplied float target of the given size. */
   private importTex(src: SourceTex, w: number, h: number): Target {
     const out = this.pool.get(w, h);
@@ -461,9 +547,11 @@ export class Renderer {
     }
     // effects
     if (clip.video) {
+      const media = clip.mediaId ? project.media[clip.mediaId] : undefined;
+      const srcT = media && media.kind === 'video' ? this.sourceTime(clip, t, media) : undefined;
       for (const fx of clip.video.effects) {
         if (!fx.enabled) continue;
-        const next = this.effect(tgt, fx, lt, scale, t);
+        const next = this.effect(tgt, fx, lt, scale, t, srcT);
         if (next !== tgt) {
           this.pool.release(tgt);
           tgt = next;
@@ -578,7 +666,7 @@ export class Renderer {
     return out;
   }
 
-  private effect(src: Target, fx: Effect, lt: Time, scale: number, t: Time): Target {
+  private effect(src: Target, fx: Effect, lt: Time, scale: number, t: Time, srcT?: number): Target {
     const spec = EFFECT_MAP[fx.type];
     if (!spec || spec.target !== 'video') return src;
     const gl = this.gl;
@@ -599,6 +687,37 @@ export class Renderer {
       });
     const col = (k: string) => parseColor(P(k) as unknown as string);
     switch (fx.type) {
+      case 'aiMask': {
+        const path = String(fx.params.mask?.value ?? '');
+        if (!path || srcT == null) return src;
+        const mt = this.maskAt(path, srcT, false);
+        if (!mt || mt === 'missing') return src;
+        let m = this.pool.get(src.width, src.height);
+        m.bind();
+        const cp = this.use('copy');
+        this.bindTex(cp, 'u_src', mt.tex, 0);
+        this.draw();
+        // Feather and choke in source pixels: blur the mask, then move and soften its edge.
+        const choke = (P('choke') as number) * scale;
+        const feather = Math.max(0.5, (P('feather') as number) * scale);
+        const R = Math.max(1, Math.abs(choke), feather);
+        if (R > 1) {
+          const b = this.blur(m, R);
+          this.pool.release(m);
+          m = b;
+        }
+        const level = 0.5 + choke / (2 * R);
+        const soft = Math.min(0.5, feather / (4 * R));
+        const mode = { subject: 0, background: 1, matte: 2 }[String(P('output'))] ?? 0;
+        const out = this.pass(src, 'matte', (p) => {
+          this.bindTex(p, 'u_mask', m.tex, 1);
+          gl.uniform1f(p.u('u_lo'), level - soft);
+          gl.uniform1f(p.u('u_hi'), level + soft);
+          gl.uniform1i(p.u('u_mode'), mode);
+        });
+        this.pool.release(m);
+        return out;
+      }
       case 'brightnessContrast':
         return pixel(1, [P('brightness'), P('contrast'), 0, 0]);
       case 'hueSaturation':
@@ -996,6 +1115,14 @@ export class Renderer {
           if (f && (covers(f, srcT) || (srcT >= f.start && reader!.exhausted))) break;
           if (performance.now() - started > timeoutMs) throw new Error(`Timed out decoding "${m.name}" at ${srcT.toFixed(3)}s`);
           await sleep(2);
+        }
+        for (const fx of c.video.effects) {
+          const path = fx.enabled && fx.type === 'aiMask' ? String(fx.params.mask?.value ?? '') : '';
+          if (!path) continue;
+          while (!this.maskReady(path, srcT)) {
+            if (performance.now() - started > timeoutMs) throw new Error(`Timed out loading the subject mask of "${m.name}"`);
+            await sleep(2);
+          }
         }
       }
       void times;

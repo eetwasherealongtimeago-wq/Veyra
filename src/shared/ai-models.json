@@ -163,9 +163,9 @@
     "sha256": "07d83634b1fdd20142ca6e3fe55ab92b558f56d1b0f005ff3a7926f1c9e1165d"
    },
    {
-    "path": "onnx/model_quantized.onnx",
-    "size": 6632188,
-    "sha256": "92e49898c3e05a6d7a944fc67a8cb87c4aad754ffb6ebd949528c7d1105fee3a"
+    "path": "onnx/model_fp16.onnx",
+    "size": 12984781,
+    "sha256": "25f165da9bfd30830a575f1f0490f1acd995975cb349bc02f3d79332e1fe5cf6"
    }
   ]
  },

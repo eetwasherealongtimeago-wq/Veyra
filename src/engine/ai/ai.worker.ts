@@ -7,7 +7,10 @@
 import { env, AutoModel, AutoProcessor, SamModel, RawImage, Tensor, pipeline, type PreTrainedModel, type Processor } from '@huggingface/transformers';
 import * as ort from 'onnxruntime-web/webgpu';
 import { aiModel, type AiModelId } from '@shared/ai';
+import { CanvasSink } from 'mediabunny';
 import type { AiTask, FromAiWorker, Img, Mask, ToAiWorker, Word } from './protocol';
+import { openInput } from '../decode/inputs';
+import { buildMaskFile, deflate, packMaskFrame } from '@core/maskfile';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -61,7 +64,7 @@ function once<T>(key: string, make: () => Promise<T>): Promise<T> {
 
 const tdevice = () => (device === 'webgpu' ? 'webgpu' : 'wasm');
 /** fp16 weights run on the GPU; on the CPU they are converted, which is slower but works. */
-const dtypeOf = (id: AiModelId) => (id === 'birefnet-lite' ? 'fp16' : id === 'whisper-turbo' ? 'q4f16' : 'q8');
+const dtypeOf = (id: AiModelId) => (id === 'birefnet-lite' || id === 'modnet' ? 'fp16' : id === 'whisper-turbo' ? 'q4f16' : 'q8');
 
 function rawSession(id: AiModelId, file: string, external?: string): Promise<ort.InferenceSession> {
   return once(`ort:${id}`, () =>
@@ -121,6 +124,46 @@ async function segment(job: Extract<AiTask, { task: 'segment' }>): Promise<Mask>
   const t = out[session.outputNames[0]] ?? Object.values(out)[0];
   // BiRefNet returns logits; MODNet returns a 0..1 matte.
   return tensorToMask(t, job.image.width, job.image.height, job.model === 'birefnet-lite');
+}
+
+/**
+ * Subject masks for a run of video frames. Each frame is segmented on its own, then eased
+ * toward the previous mask where they nearly agree, which removes flicker without smearing
+ * fast motion.
+ */
+async function matteVideo(job: Extract<AiTask, { task: 'matteVideo' }>, progress: (p: number, label?: string) => void) {
+  const track = await openInput(job.path).video;
+  if (!track) throw new Error('This clip has no video track to analyze');
+  if (!(await track.canDecode())) throw new Error("This clip's video can't be decoded here. Create optimized media for it first");
+  const W = await track.getDisplayWidth();
+  const H = await track.getDisplayHeight();
+  const k = Math.min(1, job.maxSide / Math.max(W, H));
+  const w = Math.max(2, Math.round(W * k));
+  const h = Math.max(2, Math.round(H * k));
+  const sink = new CanvasSink(track, { width: w, height: h, fit: 'fill', poolSize: 1 } as never);
+  const times = Array.from({ length: job.count }, (_, i) => (job.first + i + 0.5) / job.fps);
+  const frames: Uint8Array[] = [];
+  let prev: Uint8Array | null = null;
+  let i = 0;
+  for await (const wc of sink.canvasesAtTimestamps(times)) {
+    let mask: Uint8Array;
+    if (!wc) mask = prev ? prev.slice() : new Uint8Array(w * h);
+    else {
+      const c = wc.canvas as OffscreenCanvas;
+      const px = c.getContext('2d')!.getImageData(0, 0, w, h).data;
+      mask = (await segment({ task: 'segment', model: job.model, image: { data: px, width: w, height: h } })).data;
+      if (prev)
+        for (let j = 0; j < mask.length; j++) {
+          const d = mask[j] - prev[j];
+          if (d > -40 && d < 40) mask[j] = Math.round(prev[j] + d * 0.6);
+        }
+    }
+    frames.push(await deflate(packMaskFrame(mask, w)));
+    prev = mask;
+    i++;
+    progress(i / job.count, `${i} of ${job.count} frames`);
+  }
+  return { file: buildMaskFile({ width: w, height: h, fps: job.fps, first: job.first, filter: 1 }, frames), width: w, height: h };
 }
 
 let sam: { key: string; embeddings: Record<string, Tensor>; inputs: { original_sizes: [number, number][]; reshaped_input_sizes: [number, number][] } } | null = null;
@@ -346,11 +389,14 @@ async function run(id: number, job: AiTask) {
       return depth(job);
     case 'transcribe':
       return transcribe(job, progress);
+    case 'matteVideo':
+      return matteVideo(job, progress);
   }
 }
 
 const transferables = (r: unknown): Transferable[] => {
-  const d = (r as { data?: { buffer?: ArrayBuffer } })?.data?.buffer;
+  const x = r as { data?: { buffer?: ArrayBuffer }; file?: { buffer?: ArrayBuffer } } | null;
+  const d = x?.data?.buffer ?? x?.file?.buffer;
   return d instanceof ArrayBuffer ? [d] : [];
 };
 

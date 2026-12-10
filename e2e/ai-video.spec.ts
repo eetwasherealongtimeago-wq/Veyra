@@ -3,7 +3,9 @@ import { test, expect } from '@playwright/test';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { launch, importMedia, appendToTimeline, stubOpen, stubSave, tempDir, speechSample, rmsDb, AI_CACHE, type Veyra } from './helpers';
+import { execFileSync } from 'node:child_process';
+import { inflateRawSync } from 'node:zlib';
+import { launch, importMedia, appendToTimeline, stubOpen, stubSave, tempDir, speechSample, interviewSample, rmsDb, clipCount, AI_CACHE, FFMPEG, type Veyra } from './helpers';
 
 async function exportWav(v: Veyra, out: string, name: string) {
   await v.win.click('.tb-layouts button:has-text("Deliver")');
@@ -131,6 +133,172 @@ test('transcribes speech, edits by selecting words and makes captions', async ()
     await v.win.locator('.transcript [data-tip="Captions and transcript options"]').click();
     await v.win.locator('.menu-item', { hasText: 'Export captions' }).click();
     await expect.poll(() => { try { return readFileSync(srt, 'utf8'); } catch { return ''; } }).toMatch(/^1\n00:00:00,0\d\d --> 00:00:02,[3-7]\d\d\nask what you can do for your country\.\n$/);
+    expect(v.errors).toEqual([]);
+  } finally {
+    await v.close();
+  }
+});
+
+/** Frame `i` of a .vmask file, as 8-bit values. */
+function maskFrame(file: Buffer, i: number): { w: number; h: number; px: Uint8Array } {
+  const d = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const w = d.getUint16(6, true);
+  const h = d.getUint16(8, true);
+  const a = d.getUint32(28 + i * 4, true);
+  const b = d.getUint32(28 + (i + 1) * 4, true);
+  const px = new Uint8Array(inflateRawSync(file.subarray(a, b)));
+  if (d.getUint16(10, true) === 1) for (let k = w; k < px.length; k++) px[k] = (px[k] + px[k - w]) & 255;
+  return { w, h, px };
+}
+
+/** Mean of a rectangle (fractions of the frame) of an 8-bit single-channel image. */
+function meanOf(px: ArrayLike<number>, w: number, h: number, x0: number, y0: number, x1: number, y1: number, stride = 1, ch = 0) {
+  let sum = 0;
+  let n = 0;
+  for (let y = Math.floor(y0 * h); y < Math.floor(y1 * h); y++)
+    for (let x = Math.floor(x0 * w); x < Math.floor(x1 * w); x++) {
+      sum += px[(y * w + x) * stride + ch];
+      n++;
+    }
+  return sum / n;
+}
+
+/** The program frame at timeline frame `n`, `size` pixels wide: RGBA bytes. */
+async function grabFrame(win: Page, n: number, size: number): Promise<{ w: number; h: number; px: number[] }> {
+  return win.evaluate(
+    async ([n, size]) => {
+      const veyra = (window as any).__veyra;
+      const state = veyra.store.state;
+      const rate = state.sequences[state.activeSequenceId].settings.frameRate;
+      const t = Math.round((n * 705600000 * rate.den) / rate.num);
+      const bmp: ImageBitmap = await veyra.viewerEngine('program').grab(t, size);
+      const c = new OffscreenCanvas(bmp.width, bmp.height);
+      const g = c.getContext('2d')!;
+      g.drawImage(bmp, 0, 0);
+      return { w: bmp.width, h: bmp.height, px: [...g.getImageData(0, 0, bmp.width, bmp.height).data] };
+    },
+    [n, size],
+  );
+}
+
+test('subject mask separates a person from the background and plays it back', async () => {
+  test.setTimeout(300_000);
+  const file = await interviewSample();
+  const out = tempDir('matte');
+  const v = await launch({ env: { VEYRA_MODELS_DIR: AI_CACHE } });
+  try {
+    expect(await v.win.evaluate(() => window.veyra.ai.download('modnet').then((s) => s.installed))).toBe(true);
+    await v.win.evaluate(() =>
+      (window as any).__veyra.store.apply('Square', (p: any) => {
+        Object.assign(p.sequences[p.activeSequenceId].settings, { width: 720, height: 720, frameRate: { num: 24000, den: 1001 } });
+      }),
+    );
+    await importMedia(v, [file]);
+    await appendToTimeline(v, 'interview');
+    await expect.poll(() => clipCount(v)).toBe(2);
+    // Two seconds of it, from frame 120 of the source.
+    const clipId = await v.win.evaluate(() => {
+      const veyra = (window as any).__veyra;
+      const frame = 29_429_400; // 1001/24000 s in flicks
+      veyra.store.apply('Trim', (p: any) => {
+        for (const c of Object.values(p.sequences[p.activeSequenceId].clips) as any[]) {
+          c.in = 120 * frame;
+          c.duration = 48 * frame;
+        }
+      });
+      const s = veyra.store.state;
+      const seq = s.sequences[s.activeSequenceId];
+      const id = (Object.values(seq.clips) as any[]).find((c) => c.video)!.id;
+      veyra.useEditor.setState({ selection: [id], focus: 'timeline' });
+      return id as string;
+    });
+
+    await v.win.locator('.insp-sec', { has: v.win.locator('header', { hasText: 'Video effects' }) }).locator('[data-tip="Add effect"]').click();
+    await v.win.locator('.menu-item', { hasText: 'Keying' }).hover();
+    await v.win.locator('.menu-item', { hasText: 'Subject mask' }).click();
+    const fx = v.win.locator('.fx', { hasText: 'Subject mask' });
+    await expect(fx.locator('.mask-status')).toHaveText('Not analyzed');
+    const started = Date.now();
+    await fx.locator('.btn', { hasText: /^Analyze$/ }).click();
+    await expect(fx.locator('.mask-status')).toHaveText('48 frames', { timeout: 180_000 });
+    console.log('analysis', (Date.now() - started) / 1000, 's');
+    await expect(fx.locator('.btn', { hasText: 'Analyze again' })).toBeVisible();
+
+    const maskPath = await v.win.evaluate((id) => {
+      const s = (window as any).__veyra.store.state;
+      return s.sequences[s.activeSequenceId].clips[id].video.effects[0].params.mask.value as string;
+    }, clipId);
+    const mask = readFileSync(maskPath);
+    expect(mask.subarray(0, 4).toString()).toBe('VMSK');
+    // About 8 KB a frame.
+    expect(mask.length).toBeLessThan(500_000);
+    // The person (face and shirt) is in the mask; the window to the right and the wall to the left are not.
+    const m = maskFrame(mask, 24);
+    expect([m.w, m.h]).toEqual([512, 512]);
+    const face = meanOf(m.px, m.w, m.h, 0.36, 0.25, 0.46, 0.38);
+    const shirt = meanOf(m.px, m.w, m.h, 0.6, 0.62, 0.75, 0.72);
+    const window_ = meanOf(m.px, m.w, m.h, 0.78, 0.1, 0.95, 0.4);
+    const wall = meanOf(m.px, m.w, m.h, 0.02, 0.05, 0.12, 0.3);
+    console.log({ face, shirt, window_, wall });
+    expect(face).toBeGreaterThan(200);
+    expect(shirt).toBeGreaterThan(200);
+    expect(window_).toBeLessThan(30);
+    expect(wall).toBeLessThan(30);
+
+    // Show mask: the program frame is the mask.
+    const keep = fx.locator('.insp-row', { has: v.win.locator('label', { hasText: /^Keep$/ }) }).locator('select');
+    await keep.selectOption({ label: 'Show mask' });
+    const shown = await grabFrame(v.win, 24, 128);
+    let diff = 0;
+    for (let y = 0; y < 128; y++)
+      for (let x = 0; x < 128; x++) diff += Math.abs(shown.px[(y * 128 + x) * 4] - m.px[Math.floor((y + 0.5) * 4) * 512 + Math.floor((x + 0.5) * 4)]);
+    diff /= 128 * 128;
+    console.log('mask vs shown', diff);
+    expect(diff).toBeLessThan(12);
+    await v.win.evaluate(() => (window as any).__veyra.transports.program.seek(24 * 29_429_400));
+    await v.win.waitForTimeout(600);
+    await v.win.screenshot({ path: join(out, 'matte-mask.png') });
+
+    // Subject: the background is gone (transparent, so black in the program), the person is kept.
+    await keep.selectOption({ label: 'Subject' });
+    const subj = await grabFrame(v.win, 24, 128);
+    const windowOf = (f: typeof subj) => meanOf(f.px, 128, 128, 0.78, 0.1, 0.95, 0.4, 4, 1);
+    const shirtOf = (f: typeof subj) => meanOf(f.px, 128, 128, 0.6, 0.62, 0.75, 0.72, 4, 1);
+    console.log({ window: windowOf(subj), shirt: shirtOf(subj) });
+    expect(windowOf(subj)).toBeLessThan(8);
+    expect(shirtOf(subj)).toBeGreaterThan(150);
+    await v.win.waitForTimeout(600);
+    await v.win.screenshot({ path: join(out, 'matte-subject.png') });
+
+    // Background: the reverse.
+    await keep.selectOption({ label: 'Background' });
+    const bg = await grabFrame(v.win, 24, 128);
+    expect(windowOf(bg)).toBeGreaterThan(150);
+    expect(shirtOf(bg)).toBeLessThan(8);
+
+    // Export waits for each frame's mask: the exported frame matches the program.
+    await keep.selectOption({ label: 'Subject' });
+    await v.win.click('.tb-layouts button:has-text("Deliver")');
+    await stubOpen(v.app, [out]);
+    await v.win.click('.ef-folder');
+    await v.win.locator('.ef-preset', { hasText: 'H.264, high quality' }).first().click();
+    await v.win.locator('.ef-name').fill('subject');
+    await v.win.locator('.ef-name').press('Enter');
+    await v.win.click('.ef-actions .btn');
+    await expect(v.win.locator('.eq-row', { hasText: 'subject' })).toHaveClass(/done/, { timeout: 120_000 });
+    const luma = execFileSync(FFMPEG, ['-v', 'error', '-i', join(out, 'subject.mp4'), '-vf', 'select=eq(n\\,24),scale=128:128,format=gray', '-frames:v', '1', '-f', 'rawvideo', '-']);
+    console.log({ exportedWindow: meanOf(luma, 128, 128, 0.78, 0.1, 0.95, 0.4), exportedShirt: meanOf(luma, 128, 128, 0.6, 0.62, 0.75, 0.72) });
+    expect(meanOf(luma, 128, 128, 0.78, 0.1, 0.95, 0.4)).toBeLessThan(24);
+    expect(meanOf(luma, 128, 128, 0.6, 0.62, 0.75, 0.72)).toBeGreaterThan(140);
+    await v.win.click('.tb-layouts button:has-text("Edit")');
+
+    // Extending the clip past the analyzed frames asks for a new analysis.
+    await v.win.evaluate((id) => {
+      (window as any).__veyra.store.apply('Extend', (p: any) => {
+        p.sequences[p.activeSequenceId].clips[id].duration = 60 * 29_429_400;
+      });
+    }, clipId);
+    await expect(fx.locator('.mask-status')).toHaveText('Out of date');
     expect(v.errors).toEqual([]);
   } finally {
     await v.close();

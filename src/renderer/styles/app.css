@@ -539,3 +539,5 @@
 .tx-w.sel { background: rgba(255, 255, 255, 0.16); color: #fff; border-radius: 0; }
 .tx-w.cur { color: #fff; text-decoration: underline; text-decoration-color: var(--rose); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .tx-foot { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line-soft); font-size: var(--fs-s); }
+.mask-status { flex: 1; min-width: 0; color: var(--text-2); font-size: var(--fs-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mask-status.warn { color: var(--warn); }

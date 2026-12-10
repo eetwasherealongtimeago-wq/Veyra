@@ -32,6 +32,25 @@ ${COMMON}
 uniform sampler2D u_src;
 void main() { o = texture(u_src, v_uv); }`;
 
+/**
+ * AI subject mask: keeps the subject, the background, or shows the mask. The mask (red channel,
+ * already blurred for feather and choke) is remapped with smoothstep(u_lo, u_hi).
+ */
+export const FS_MATTE = `#version 300 es
+${COMMON}
+uniform sampler2D u_src;
+uniform sampler2D u_mask;
+uniform float u_lo;
+uniform float u_hi;
+uniform int u_mode;
+void main() {
+  vec4 c = texture(u_src, v_uv);
+  float m = smoothstep(u_lo, u_hi, texture(u_mask, v_uv).r);
+  if (u_mode == 2) o = vec4(vec3(m), 1.0);
+  else if (u_mode == 1) o = c * (1.0 - m);
+  else o = c * m;
+}`;
+
 /** Premultiplied → straight alpha, for pixels leaving the engine (PNG, ImageData, FFmpeg rgba). */
 export const FS_STRAIGHT = `#version 300 es
 ${COMMON}

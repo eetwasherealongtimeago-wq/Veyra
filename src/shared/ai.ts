@@ -35,8 +35,8 @@ const META: Record<AiModelId, Omit<AiModel, 'id' | 'repo' | 'revision' | 'files'
   'whisper-base': { name: 'Whisper base', summary: 'Speech to text with word timings in about 100 languages. Fast on any computer.', features: ['transcribe'], tier: 'light', license: 'MIT' },
   'whisper-small': { name: 'Whisper small', summary: 'More accurate transcription, especially for accents and noisy audio. About 3× slower than base.', features: ['transcribe'], tier: 'standard', license: 'MIT' },
   'whisper-turbo': { name: 'Whisper large v3 turbo', summary: 'The most accurate transcription. Needs a GPU to be practical.', features: ['transcribe'], tier: 'heavy', license: 'MIT' },
-  slimsam: { name: 'SlimSAM', summary: 'Click on an object to select or mask it. Also tracks a clicked object through a video clip.', features: ['select-object'], tier: 'light', license: 'Apache-2.0' },
-  modnet: { name: 'MODNet', summary: 'Separates people from the background. Small and quick enough for whole video clips.', features: ['select-subject'], tier: 'light', license: 'Apache-2.0' },
+  slimsam: { name: 'SlimSAM', summary: 'Click on an object to select or mask it.', features: ['select-object'], tier: 'light', license: 'Apache-2.0' },
+  modnet: { name: 'MODNet', summary: 'Separates people from the background. Small and quick enough for whole video clips: Subject mask uses it for people.', features: ['select-subject'], tier: 'light', license: 'Apache-2.0' },
   'birefnet-lite': { name: 'BiRefNet lite', summary: 'Finds the main subject of any picture, with fine edges such as hair. Best for photos.', features: ['select-subject'], tier: 'standard', license: 'MIT' },
   migan: { name: 'MI-GAN', summary: 'Removes objects and fills the gap with matching surroundings. Fast.', features: ['remove-object'], tier: 'light', license: 'MIT' },
   lama: { name: 'LaMa', summary: 'Removes larger objects with more convincing fills than MI-GAN. Slower.', features: ['remove-object'], tier: 'standard', license: 'Apache-2.0' },
@@ -53,7 +53,7 @@ export const aiModel = (id: AiModelId): AiModel => AI_MODELS.find((m) => m.id ==
 
 export const FEATURE_LABEL: Record<AiFeature, string> = {
   transcribe: 'Transcription and captions',
-  'select-subject': 'Select subject and remove background',
+  'select-subject': 'Subject masks and background removal',
   'select-object': 'Click to select and track objects',
   'remove-object': 'Remove objects',
   upscale: 'Upscale and restore',

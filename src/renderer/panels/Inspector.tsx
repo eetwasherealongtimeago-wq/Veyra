@@ -1,5 +1,5 @@
 /** Inspector: properties of whatever is selected (clip, transition, media item or sequence). */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Draft } from 'immer';
 import type { Clip, Effect, MediaItem, Param, Sequence, TextStyle, Transition, BlendMode, FitMode, Interp } from '@core/model';
 import { EFFECTS, EFFECT_MAP, BLEND_MODES, TRANSITIONS, type ParamSpec } from '@core/effects';
@@ -14,6 +14,7 @@ import { useEditor } from '../state/editor';
 import { program } from '../services/transport';
 import * as E from '../services/edit';
 import { createProxy, ensurePlayable, baseName, codecLabel } from '../services/media';
+import { analyzeMask, isAnalyzing, maskState, type MaskState } from '../services/matte';
 import { NumberField, Select, Checkbox, ColorField, IconButton, Button, Slider, showMenu, cx, Segmented, type MenuItem } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 
@@ -482,6 +483,7 @@ function EffectParam({ seq, clip, fx, ps, setVal, acc }: { seq: Sequence; clip: 
   const tRel = playhead - clip.start;
   if (ps.kind === 'bool') return <Row label={ps.label}><Checkbox checked={!!p.value} onChange={(v) => setVal(ps.key, v)} /></Row>;
   if (ps.kind === 'color') return <Row label={ps.label}><ColorField value={String(p.value)} onChange={(v) => setVal(ps.key, v)} /></Row>;
+  if (fx.type === 'aiMask' && ps.key === 'mask') return <MaskAnalysisRow seq={seq} clip={clip} fx={fx} />;
   if (ps.kind === 'enum' && ps.key === 'file')
     return (
       <Row label={ps.label}>
@@ -505,6 +507,52 @@ function EffectParam({ seq, clip, fx, ps, setVal, acc }: { seq: Sequence; clip: 
     <Row label={ps.label} keyframe={ps.animatable ? <KeyframeButton seq={seq} clip={clip} acc={acc} ids={[clip.id]} /> : undefined}>
       <NumberField value={v} onChange={(x) => setVal(ps.key, x)} min={ps.min} max={ps.max} step={ps.step ?? (hi - lo > 20 ? 1 : 0.01)} unit={ps.unit ? (ps.unit === '%' || ps.unit === '°' ? ps.unit : ` ${ps.unit}`) : ''} defaultValue={ps.default as number} />
       <Slider value={v} min={lo} max={hi} onChange={(x) => setVal(ps.key, Number(x.toFixed(3)))} defaultValue={ps.default as number} bipolar={lo < 0 && hi > 0} />
+    </Row>
+  );
+}
+
+/** Status of a Subject mask's analysis, with the button that runs it. */
+function MaskAnalysisRow({ seq, clip, fx }: { seq: Sequence; clip: Clip; fx: Effect }) {
+  const path = String(fx.params.mask?.value ?? '');
+  const model = String(fx.params.model?.value ?? 'modnet');
+  const [st, setSt] = useState<MaskState | null>(null);
+  const [busy, setBusy] = useState(isAnalyzing(clip.id));
+  useEffect(() => {
+    let live = true;
+    void maskState(seq, clip, path, model).then((r) => live && setSt(r));
+    return () => {
+      live = false;
+    };
+  }, [seq, clip, path, model]);
+  const [text, tip] = !st
+    ? ['', '']
+    : st.kind === 'ok'
+      ? [`${st.frames} ${st.frames === 1 ? 'frame' : 'frames'}`, 'Masks for every frame the clip shows are ready.']
+      : st.kind === 'none'
+        ? ['Not analyzed', 'Analyze the clip once to find the subject in each frame.']
+        : st.kind === 'missing'
+          ? ['Not found', 'The analysis isn’t on this computer, or the AI cache was cleared. Analyze the clip again.']
+          : [st.short, st.reason];
+  return (
+    <Row label="Analysis">
+      <span className={cx('mask-status', st && st.kind !== 'ok' && 'warn')} data-tip={busy ? undefined : tip}>
+        {busy ? 'Analyzing…' : text}
+      </span>
+      <Button
+        small
+        variant={st?.kind === 'ok' ? 'default' : 'primary'}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await analyzeMask(seq.id, clip.id, fx.id);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {st?.kind === 'ok' ? 'Analyze again' : 'Analyze'}
+      </Button>
     </Row>
   );
 }

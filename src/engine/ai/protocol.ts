@@ -26,7 +26,9 @@ export type AiTask =
   | { task: 'inpaint'; model: 'migan' | 'lama'; image: Img; mask: Mask }
   | { task: 'upscale'; image: Img; scale: 2 | 4 }
   | { task: 'depth'; image: Img }
-  | { task: 'transcribe'; model: 'whisper-base' | 'whisper-small' | 'whisper-turbo'; audio: Float32Array; language?: string };
+  | { task: 'transcribe'; model: 'whisper-base' | 'whisper-small' | 'whisper-turbo'; audio: Float32Array; language?: string }
+  /** Subject masks for frames first..first+count of a video file (frame numbers at fps), as a mask file. */
+  | { task: 'matteVideo'; model: 'modnet' | 'birefnet-lite'; path: string; fps: number; first: number; count: number; maxSide: number };
 
 export interface AiResults {
   segment: Mask;
@@ -36,6 +38,7 @@ export interface AiResults {
   upscale: Img;
   depth: Mask;
   transcribe: { words: Word[]; text: string };
+  matteVideo: { file: Uint8Array; width: number; height: number };
 }
 
 export interface AiInit {
@@ -61,6 +64,7 @@ export function modelsFor(job: AiTask): AiModelId[] {
     case 'segment':
     case 'inpaint':
     case 'transcribe':
+    case 'matteVideo':
       return [job.model];
     case 'samEmbed':
     case 'samMask':

@@ -132,23 +132,32 @@ export function probe(file: string): { streams: { codec_type: string; codec_name
 /** Downloads (once, into the AI test cache) are pinned and checked like the app's models. */
 export const AI_CACHE = process.env.VEYRA_E2E_MODELS || join(tmpdir(), 'veyra-e2e-models');
 
+/** A file from a pinned revision of the transformers.js docs dataset, checked by SHA-256. */
+async function testMedia(name: string, sha256: string): Promise<string> {
+  const dir = join(AI_CACHE, 'test-media');
+  const file = join(dir, name);
+  mkdirSync(dir, { recursive: true });
+  if (!existsSync(file)) {
+    const res = await fetch(`https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/542437c29cc5273cfd29e25c77696f2b349badd7/${name}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const sum = createHash('sha256').update(buf).digest('hex');
+    if (sum !== sha256) throw new Error(`${name} checksum mismatch (${res.status})`);
+    writeFileSync(file, buf);
+  }
+  return file;
+}
+
+/** A 42 s, 720 × 720 interview clip: one person at a desk in front of a window. */
+export const interviewSample = () => testMedia('interview.mp4', 'a2bdd8034939be43a6223a7939fcff19f59539a7ec0572d5cffc1facd1b85441');
+
 /**
  * Speech for AI tests: an 11 s public-domain excerpt of John F. Kennedy's inaugural address,
  * from a pinned Hugging Face dataset revision, plus a copy with pink noise under it and two
  * seconds of noise alone first. Returns both paths.
  */
 export async function speechSample(): Promise<{ clean: string; noisy: string }> {
-  const dir = join(AI_CACHE, 'test-media');
-  const clean = join(dir, 'jfk.wav');
-  const noisy = join(dir, 'jfk-noisy.wav');
-  mkdirSync(dir, { recursive: true });
-  if (!existsSync(clean)) {
-    const res = await fetch('https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/542437c29cc5273cfd29e25c77696f2b349badd7/jfk.wav');
-    const buf = Buffer.from(await res.arrayBuffer());
-    const sum = createHash('sha256').update(buf).digest('hex');
-    if (sum !== 'aa81c2552465568567e670f3823117e633900d16bd6202346a72f3c8464c74c8') throw new Error(`jfk.wav checksum mismatch (${res.status})`);
-    writeFileSync(clean, buf);
-  }
+  const clean = await testMedia('jfk.wav', 'aa81c2552465568567e670f3823117e633900d16bd6202346a72f3c8464c74c8');
+  const noisy = join(AI_CACHE, 'test-media', 'jfk-noisy.wav');
   if (!existsSync(noisy)) {
     execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-i', clean, '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.06:duration=14:sample_rate=48000:seed=3', '-filter_complex', '[0:a]aresample=48000,adelay=2000|2000,apad=whole_dur=14[s];[s][1:a]amix=inputs=2:normalize=0[m]', '-map', '[m]', '-ac', '2', '-c:a', 'pcm_s16le', noisy]);
   }
