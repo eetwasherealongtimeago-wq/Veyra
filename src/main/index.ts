@@ -28,10 +28,13 @@ prepareSelfTest();
 
 registerSchemes();
 
-// macOS and Windows spell-check with the system; on Linux Chromium would download
-// Hunspell dictionaries from Google. Turn it off as each session is created, before
-// it loads any dictionary.
-if (process.platform === 'linux') app.on('session-created', (s) => s.setSpellCheckerEnabled(false));
+// Spell-check is off everywhere (editing fields are names and titles), and Chromium
+// must never fetch Hunspell dictionaries from Google: point its downloader at a local
+// port that refuses, so a stray request can't leave the machine. (No-op on macOS.)
+app.on('session-created', (s) => {
+  s.setSpellCheckerEnabled(false);
+  s.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/');
+});
 
 if (!smoke && !selfTest && !process.env.VEYRA_ALLOW_MULTI && !app.requestSingleInstanceLock()) {
   app.quit();

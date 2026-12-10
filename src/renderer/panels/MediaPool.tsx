@@ -7,7 +7,7 @@ import { act, store, useProject } from '../state/project';
 import { editor, useEditor } from '../state/editor';
 import { source } from '../services/transport';
 import * as E from '../services/edit';
-import { createProxy, ensurePlayable, importMedia, mediaUsage, MEDIA_FILTERS } from '../services/media';
+import { createProxy, ensurePlayable, importMedia, mediaUsage, MEDIA_FILTERS, codecLabel } from '../services/media';
 import { relinkManually } from '../services/relink';
 import { IconButton, contextMenu, cx, Empty, Button, Segmented, type MenuItem } from '../ui/controls';
 import { Icon } from '../ui/Icon';
@@ -366,7 +366,7 @@ export function MediaPool() {
               {mode === 'list' && (
                 <>
                   <span className="c-dur tnum">{m.kind === 'image' ? 'Still' : formatDuration(m.duration)}</span>
-                  <span className={cx('c-fmt', status && 'warn')}>{status ?? (m.video ? `${m.video.width}×${m.video.height} ${m.video.codec}` : `${m.audio?.codec ?? ''} ${m.audio ? `${m.audio.sampleRate / 1000} kHz` : ''}`)}</span>
+                  <span className={cx('c-fmt', status && 'warn')}>{status ?? (m.video ? `${m.video.width}×${m.video.height} ${codecLabel(m.video.codec)}` : `${codecLabel(m.audio?.codec)}${m.audio ? `, ${m.audio.sampleRate / 1000} kHz` : ''}`)}</span>
                   <span className="c-rate tnum">{m.video && m.kind === 'video' ? `${rateLabel(m.video.frameRate)}${m.video.vfr ? ' VFR' : ''}` : ''}</span>
                 </>
               )}

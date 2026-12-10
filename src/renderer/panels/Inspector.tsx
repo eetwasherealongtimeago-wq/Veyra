@@ -11,7 +11,7 @@ import { act, actSeq, useProject, useSequence } from '../state/project';
 import { useEditor } from '../state/editor';
 import { program } from '../services/transport';
 import * as E from '../services/edit';
-import { createProxy, ensurePlayable, baseName } from '../services/media';
+import { createProxy, ensurePlayable, baseName, codecLabel } from '../services/media';
 import { NumberField, Select, Checkbox, ColorField, IconButton, Button, Slider, showMenu, cx, Segmented, type MenuItem } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 
@@ -509,10 +509,10 @@ function MediaInfo({ m }: { m: MediaItem }) {
   if (m.video) {
     rows.push(['Resolution', `${m.video.width} × ${m.video.height}${m.video.rotation ? ` (rotated ${m.video.rotation}°)` : ''}`]);
     if (m.kind === 'video') rows.push(['Frame rate', `${rateLabel(m.video.frameRate)} fps${m.video.vfr ? ' (variable)' : ''}`]);
-    rows.push(['Codec', `${m.video.codec}${m.video.bitDepth > 8 ? `, ${m.video.bitDepth}-bit` : ''}${m.video.hasAlpha ? ', alpha' : ''}`]);
+    rows.push(['Codec', `${codecLabel(m.video.codec)}${m.video.bitDepth > 8 ? `, ${m.video.bitDepth}-bit` : ''}${m.video.hasAlpha ? ', alpha' : ''}`]);
     if (m.video.colorTransfer || m.video.colorPrimaries) rows.push(['Color', [m.video.colorPrimaries, m.video.colorTransfer].filter(Boolean).join(' / ')]);
   }
-  if (m.audio) rows.push(['Audio', `${m.audio.codec}, ${m.audio.sampleRate / 1000} kHz, ${m.audio.channels} ch${m.audio.streams > 1 ? `, ${m.audio.streams} streams` : ''}`]);
+  if (m.audio) rows.push(['Audio', `${codecLabel(m.audio.codec)}, ${m.audio.sampleRate / 1000} kHz, ${m.audio.channels} ch${m.audio.streams > 1 ? `, ${m.audio.streams} streams` : ''}`]);
   rows.push(['Size', `${(m.size / 1048576).toFixed(1)} MB`]);
   if (m.timecodeStart) rows.push(['Start timecode', m.timecodeStart]);
   return (

@@ -109,6 +109,8 @@ describe.skipIf(process.platform !== 'win32')('Windows update helper', () => {
     expect(await winRun(d, 'new.cmd', 2)).toBe(1);
     expect(installed(d)).toBe('1');
     expect(readFileSync(join(d, 'failed'), 'utf8')).toContain('restored');
+    // The helper starts the restored version without waiting for it, so give it a moment.
+    for (let i = 0; i < 50 && opened(d) < 2; i++) await new Promise((r) => setTimeout(r, 100));
     expect(opened(d)).toBe(2); // the new version, then the restored one
   }, 30000);
 
