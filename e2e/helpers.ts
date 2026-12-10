@@ -45,20 +45,23 @@ export async function launch(opts: { userData?: string; env?: Record<string, str
 }
 
 /** Generated test media (synthetic, so the suite needs no fixtures in git). */
-export function makeMedia(): { dir: string; clipA: string; clipB: string; tone: string } {
+export function makeMedia(): { dir: string; clipA: string; clipB: string; tone: string; counter: string } {
   const dir = join(tmpdir(), 'veyra-e2e-media');
   const clipA = join(dir, 'bars.mp4');
   const clipB = join(dir, 'pattern.mp4');
   const tone = join(dir, 'tone.wav');
-  if (!existsSync(tone)) {
+  const counter = join(dir, 'counter.mp4');
+  if (!existsSync(counter)) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     const ff = (args: string[]) => execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
     ff(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=6', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', '-c:a', 'aac', '-shortest', clipA]);
     ff(['-f', 'lavfi', '-i', 'smptehdbars=size=1280x720:rate=30:duration=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', clipB]);
     ff(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=8', '-ar', '48000', '-c:a', 'pcm_s16le', tone]);
+    // Frame n is flat grey with Y = 16 + round(3.5 n); B-frames make decode order differ from display order.
+    ff(['-f', 'lavfi', '-i', "nullsrc=s=640x360:r=30:d=2,geq=lum='16+floor(N*3.5+0.5)':cb=128:cr=128,format=yuv420p", '-c:v', 'libx264', '-qp', '0', '-g', '30', '-bf', '2', '-pix_fmt', 'yuv420p', counter]);
   }
-  return { dir, clipA, clipB, tone };
+  return { dir, clipA, clipB, tone, counter };
 }
 
 export async function stubOpen(app: ElectronApplication, paths: string[] | string[][]) {

@@ -82,6 +82,11 @@ export class VideoReader {
     return this.current;
   }
 
+  /** The stream has no frame after the current one (it was decoded to the end). */
+  get exhausted(): boolean {
+    return this.ended && !this.seeking && this.pendingRestart === null && this.queue.length === 0;
+  }
+
   private setCurrent(f: FrameInfo) {
     if (this.current && this.current !== f) this.current.sample.close();
     this.current = f;

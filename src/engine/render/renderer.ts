@@ -164,7 +164,8 @@ export class Renderer {
           const track = await entry.video;
           if (!track) throw new Error('no video track');
           if (!(await track.canDecode())) throw new Error('codec not decodable');
-          const dur = await entry.input.computeDuration();
+          // The video track's own end: the container can run longer (audio outlasting video).
+          const dur = await track.computeDuration();
           const reader = new VideoReader(track, dur);
           reader.onFrame = () => this.onInvalidate();
           this.readers.set(key, { reader, path });
@@ -984,7 +985,8 @@ export class Renderer {
           if (this.offline.has(this.mediaPath(m))) break;
           const reader = this.readers.get(c.id)?.reader ?? this.getReader(c.id, m);
           const f = reader?.frameAt(srcT, true);
-          if (f && srcT >= f.start - 1e-4 && (srcT < f.end - 1e-4 || srcT >= reader!.duration - (f.end - f.start) * 1.5)) break;
+          // Past the last frame (the container can outlast the video), the last frame is right.
+          if (f && srcT >= f.start - 1e-4 && (srcT < f.end - 1e-4 || reader!.exhausted)) break;
           if (performance.now() - started > timeoutMs) throw new Error(`Timed out decoding "${m.name}" at ${srcT.toFixed(3)}s`);
           await sleep(2);
         }
