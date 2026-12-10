@@ -443,8 +443,11 @@ export function addGenerated(kind: 'text' | 'color' | 'adjustment') {
   const t = editor().playhead;
   const f = frame(seq);
   const dur = Math.round((5 * FLICKS) / f) * f;
-  // first video track with free space at the playhead, from the top
-  const track = [...seq.videoTracks].reverse().find((tr) => !tr.locked && !clipsAt(seq, t, [tr.id]).length && !Object.values(seq.clips).some((c) => c.trackId === tr.id && c.start >= t && c.start < t + dur));
+  // The lowest free track above everything under the playhead, so the new clip sits
+  // directly on top of the picture; a new track if there's none.
+  const busy = (tr: Track) => clipsAt(seq, t, [tr.id]).length > 0 || Object.values(seq.clips).some((c) => c.trackId === tr.id && c.start >= t && c.start < t + dur);
+  const top = seq.videoTracks.reduce((m, tr, i) => (busy(tr) ? i : m), -1);
+  const track = seq.videoTracks.slice(top + 1).find((tr) => !tr.locked && !busy(tr));
   let id = '';
   actSeq(kind === 'text' ? 'Add title' : kind === 'color' ? 'Add color matte' : 'Add adjustment layer', (s) => {
     let tr = track ? s.videoTracks.find((x) => x.id === track.id) : undefined;
