@@ -8,7 +8,7 @@
 import { create } from 'zustand';
 import { canEncodeAudio, canEncodeVideo } from 'mediabunny';
 import type { MediaItem, Project, Sequence } from '@core/model';
-import { FLICKS, frameDuration, rateToFloat, type Time } from '@core/time';
+import { FLICKS, rateToFloat, type Time } from '@core/time';
 import { sequenceDuration } from '@core/timeline';
 import type { ExportIn, ExportJob, ExportOut } from '@engine/export.worker';
 import { renderMix } from '@engine/audio/graph';

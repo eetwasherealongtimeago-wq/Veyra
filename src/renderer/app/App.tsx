@@ -75,8 +75,9 @@ function useSizes(key: string, def: number[]): [number[], (s: number[]) => void]
 
 function Workspace({ layout }: { layout: Layout }) {
   const [rows, setRows] = useSizes(`${layout}:rows`, layout === 'audio' ? [0.42, 0.58] : layout === 'color' ? [0.46, 0.38, 0.16] : [0.55, 0.45]);
-  const [top, setTop] = useSizes(`${layout}:top`, layout === 'edit' ? [0.22, 0.27, 0.31, 0.2] : layout === 'color' ? [0.62, 0.38] : layout === 'audio' ? [0.4, 0.6] : [0.3, 0.42, 0.28]);
+  const [top, setTop] = useSizes(`${layout}:top`, layout === 'edit' ? [0.22, 0.27, 0.31, 0.2] : layout === 'color' ? [0.62, 0.38] : layout === 'audio' ? [0.4, 0.6] : [0.6, 0.4]);
   const [bottom, setBottom] = useSizes(`${layout}:bottom`, [0.94, 0.06]);
+  const [cols, setCols] = useSizes(`${layout}:cols`, [0.27, 0.73]);
   const timelineRow = (
     <Split dir="row" sizes={bottom} onSizes={setBottom} min={40}>
       <Timeline />
@@ -111,18 +112,21 @@ function Workspace({ layout }: { layout: Layout }) {
       </Split>
     );
   if (layout === 'deliver')
+    // Export settings run the full height on the left so the whole form stays in view.
     return (
-      <Split dir="col" sizes={rows} onSizes={setRows}>
-        <Split dir="row" sizes={top} onSizes={setTop} min={260}>
-          <Suspense fallback={<div className="panel" />}>
-            <ExportPanel />
-          </Suspense>
-          <Viewer id="program" />
-          <Suspense fallback={<div className="panel" />}>
-            <ExportQueue />
-          </Suspense>
+      <Split dir="row" sizes={cols} onSizes={setCols} min={300}>
+        <Suspense fallback={<div className="panel" />}>
+          <ExportPanel />
+        </Suspense>
+        <Split dir="col" sizes={rows} onSizes={setRows}>
+          <Split dir="row" sizes={top} onSizes={setTop} min={260}>
+            <Viewer id="program" />
+            <Suspense fallback={<div className="panel" />}>
+              <ExportQueue />
+            </Suspense>
+          </Split>
+          <Timeline />
         </Split>
-        <Timeline />
       </Split>
     );
   return (

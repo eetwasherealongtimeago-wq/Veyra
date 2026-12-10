@@ -7,7 +7,7 @@ import { useEditor } from '../state/editor';
 import { setSettings, useSettings } from '../state/settings';
 import { Button, Checkbox, cx, IconButton, NumberField, Segmented, Select, TextField, contextMenu } from '../ui/controls';
 import { Icon } from '../ui/Icon';
-import { cancelAllExports, cancelExport, clearFinished, defaultBitrate, enqueue, exportRange, outputPath, preflight, presetAvailability, presetById, PRESETS, removeExport, retryExport, useExports, type ExportItem, type ExportSettings, type Issue, type PresetId } from '../services/export';
+import { cancelAllExports, cancelExport, clearFinished, defaultBitrate, enqueue, exportRange, preflight, presetAvailability, presetById, PRESETS, removeExport, retryExport, useExports, type ExportItem, type ExportSettings, type Issue, type PresetId } from '../services/export';
 
 const LAST_PRESET = 'veyra.export.preset';
 

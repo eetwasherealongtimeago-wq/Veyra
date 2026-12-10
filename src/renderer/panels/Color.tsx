@@ -332,7 +332,6 @@ function CurvesEditor({ node, edit, gesture }: { node: GradeNode; edit: (label: 
   const ref = useRef<HTMLCanvasElement>(null);
   const isHue = key === 'hueVsHue' || key === 'hueVsSat' || key === 'lumVsSat';
   const points: CurvePoint[] = isHue ? (node[key as 'hueVsHue'] ?? []) : node.curves[key as 'master'];
-  const get = (n: Draft<GradeNode>): CurvePoint[] => (isHue ? (n[key as 'hueVsHue'] as CurvePoint[]) : (n.curves[key as 'master'] as CurvePoint[]));
   const setPts = (pts: CurvePoint[], g?: string) =>
     edit('Curve', (n) => {
       if (isHue) (n as unknown as Record<string, CurvePoint[]>)[key] = pts;

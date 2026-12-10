@@ -180,7 +180,7 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
             onBlur={(e) => e.target.value.trim() && e.target.value !== primary.name && actSeq('Rename clip', (s) => void (s.clips[primary.id].name = e.target.value.trim()))}
           />
           <div className="insp-meta tnum">
-            {formatTimecode(primary.start, seq.settings.frameRate)}, {formatTimecode(primary.duration, seq.settings.frameRate)}
+            Starts {formatTimecode(primary.start, seq.settings.frameRate)}, length {formatTimecode(primary.duration, seq.settings.frameRate)}
             {media && `, ${baseName(media.path)}`}
           </div>
         </div>

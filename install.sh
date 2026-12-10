@@ -97,6 +97,8 @@ NEW="$(find "$TMP/unpacked" -maxdepth 1 -name '*.app' | head -n 1)"
 xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
 codesign --force --deep --sign - "$NEW" >/dev/null 2>&1 || fail "couldn't sign the app ad hoc"
 codesign --verify --deep --strict "$NEW" || fail "the app's signature didn't verify"
+# A local zip has no release tag; take the version from the app itself.
+[ "$VERSION" = local ] && VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$NEW/Contents/Info.plist" 2>/dev/null || echo local)
 
 mkdir -p "$DEST_DIR"
 if pgrep -f "$APP/Contents/MacOS/Veyra" >/dev/null 2>&1; then

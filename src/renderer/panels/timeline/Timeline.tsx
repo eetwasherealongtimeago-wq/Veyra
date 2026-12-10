@@ -6,15 +6,14 @@ import { clipEnd, makeContext, moveClips, placeClips, razorClips, sequenceDurati
 import { uid } from '@core/ids';
 import { actSeq, act, store, useProject, useSequence } from '../../state/project';
 import { editor, select, useEditor, type Tool } from '../../state/editor';
-import { useSettings } from '../../state/settings';
 import { program, source } from '../../services/transport';
 import * as E from '../../services/edit';
 import { importMedia } from '../../services/media';
 import { keysFor } from '../../services/commands';
-import { IconButton, Segmented, Select, contextMenu, cx, Slider, type MenuItem } from '../../ui/controls';
+import { IconButton, Select, contextMenu, cx, Slider, type MenuItem } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { drawBase, drawOverlay, LABELS, type DrawState } from './draw';
-import { hitTest, layoutTracks, nearestRow, rowAt, rowY, timeToX, xToTime, RULER_H, type Layout, type View, type Row } from './geometry';
+import { hitTest, layoutTracks, nearestRow, rowAt, rowY, timeToX, xToTime, RULER_H, DIVIDER_H, type Layout, type View, type Row } from './geometry';
 import { onCacheUpdate } from './cache';
 import { TRANSITIONS } from '@core/effects';
 
@@ -22,7 +21,8 @@ import { TRANSITIONS } from '@core/effects';
 export const dragState: { media: string[] | null } = { media: null };
 
 const HEADER_W = 172;
-const views = new Map<string, { pxPerSec: number; scrollSec: number; scrollY: number }>();
+/** Per-sequence view. autoY: the user hasn't scrolled vertically, so keep the V/A divider in view on resize. */
+const views = new Map<string, { pxPerSec: number; scrollSec: number; scrollY: number; autoY: boolean }>();
 
 export function Timeline() {
   const seq = useSequence();
@@ -147,6 +147,7 @@ function TimelineBody({ seq }: { seq: Sequence }) {
   const overRef = useRef<HTMLCanvasElement>(null);
   const saved = views.get(seq.id);
   const viewRef = useRef<View>({ pxPerSec: saved?.pxPerSec ?? 40, scrollSec: saved?.scrollSec ?? 0, scrollY: saved?.scrollY ?? 0, width: 800, height: 300 });
+  const autoY = useRef(saved?.autoY ?? true);
   const seqRef = useRef(seq);
   seqRef.current = seq;
   const layout = useRef<Layout>(layoutTracks(seq));
@@ -201,7 +202,7 @@ function TimelineBody({ seq }: { seq: Sequence }) {
 
   const persistView = () => {
     const v = viewRef.current;
-    views.set(seq.id, { pxPerSec: v.pxPerSec, scrollSec: v.scrollSec, scrollY: v.scrollY });
+    views.set(seq.id, { pxPerSec: v.pxPerSec, scrollSec: v.scrollSec, scrollY: v.scrollY, autoY: autoY.current });
     window.dispatchEvent(new CustomEvent('veyra:tlzoomlevel', { detail: zoomToSlider(v.pxPerSec) }));
   };
 
@@ -248,7 +249,15 @@ function TimelineBody({ seq }: { seq: Sequence }) {
         c.style.height = `${v.height}px`;
       }
       if (!saved && sequenceDuration(seqRef.current) > 0) zoomFit();
+      // A short timeline (the Color page's) would otherwise show only the empty
+      // upper video tracks: centre the divider between video and audio instead.
+      if (autoY.current) {
+        const L = layout.current;
+        const v1 = seqRef.current.videoTracks[0]?.height ?? 0;
+        v.scrollY = Math.min(L.videoBottom + DIVIDER_H / 2 - (v.height - RULER_H) / 2, L.videoBottom - v1);
+      }
       clampScroll();
+      rerenderHeaders();
       schedule();
       rerenderHeaders();
     });
@@ -469,6 +478,7 @@ function TimelineBody({ seq }: { seq: Sequence }) {
       case 'pan': {
         v.scrollSec = d.sec - (x - d.startX) / v.pxPerSec;
         v.scrollY = d.sy - (y - d.startY);
+        if (y !== d.startY) autoY.current = false;
         clampScroll();
         persistView();
         schedule();
@@ -647,7 +657,10 @@ function TimelineBody({ seq }: { seq: Sequence }) {
     }
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       v.scrollSec += (e.shiftKey ? e.deltaY : e.deltaX) / v.pxPerSec;
-    } else v.scrollY += e.deltaY;
+    } else {
+      v.scrollY += e.deltaY;
+      autoY.current = false;
+    }
     clampScroll();
     persistView();
     schedule();
