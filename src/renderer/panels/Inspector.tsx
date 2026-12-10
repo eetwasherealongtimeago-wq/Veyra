@@ -85,6 +85,14 @@ function Row({ label, children, keyframe }: { label: string; children: ReactNode
 
 type Acc = (c: Draft<Clip>) => Param<number> | undefined;
 
+const KEY_INTERPS: [Interp, string][] = [
+  ['linear', 'Linear'],
+  ['ease', 'Ease in and out'],
+  ['easeIn', 'Ease in'],
+  ['easeOut', 'Ease out'],
+  ['hold', 'Hold'],
+];
+
 /** Keyframe controls: toggle animation, jump between keys, add/remove at playhead. */
 function KeyframeButton({ seq, clip, acc, ids }: { seq: Sequence; clip: Clip; acc: Acc; ids: string[] }) {
   const playhead = useEditor((s) => s.playhead);
@@ -104,8 +112,32 @@ function KeyframeButton({ seq, clip, acc, ids }: { seq: Sequence; clip: Clip; ac
       <button
         type="button"
         className={cx('kf-btn', animated && 'on', onKey && 'here')}
-        data-tip={!animated ? 'Animate (adds a keyframe at the playhead)' : onKey ? 'Remove keyframe (Alt-click: stop animating)' : 'Add keyframe'}
+        data-tip={!animated ? 'Animate (adds a keyframe at the playhead)' : onKey ? 'Remove keyframe (Alt-click: stop animating, right-click: interpolation)' : 'Add keyframe'}
         disabled={!inside && !animated}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const here = onKey ? keys.find((k) => Math.abs(k.t - tRel) < frame / 2) : null;
+          if (!here) return;
+          showMenu(
+            [
+              { label: 'Interpolation to the next keyframe', heading: true },
+              ...KEY_INTERPS.map(([v, label]): MenuItem => ({
+                label,
+                checked: here.interp === v,
+                run: () =>
+                  actSeq('Keyframe interpolation', (s) => {
+                    for (const id of ids) {
+                      const c = s.clips[id];
+                      const k = c && acc(c)?.keys?.find((k) => Math.abs(k.t - (playhead - c.start)) < frame / 2);
+                      if (k) k.interp = v;
+                    }
+                  }),
+              })),
+            ],
+            e.clientX,
+            e.clientY,
+          );
+        }}
         onClick={(e) =>
           actSeq(!animated ? 'Animate' : onKey ? 'Remove keyframe' : 'Add keyframe', (s) => {
             for (const id of ids) {

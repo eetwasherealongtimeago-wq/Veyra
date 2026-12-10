@@ -1,7 +1,8 @@
 import type { Interp, Keyframe, Param } from './model';
 import type { Time } from './time';
 
-function ease(interp: Interp, x: number): number {
+/** Eased progress for x in [0, 1]: easeIn starts slowly, easeOut ends slowly. */
+export function ease(interp: Interp, x: number): number {
   switch (interp) {
     case 'hold':
       return 0;

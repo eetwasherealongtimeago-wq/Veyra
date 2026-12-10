@@ -5,7 +5,7 @@
 import { EFFECT_MAP, BLEND_MODES, TRANSITIONS } from '@core/effects';
 import { sampleCurve, parseCube } from '@core/curves';
 import type { Clip, Effect, GradeNode, MediaItem, Project, Sequence, Transition } from '@core/model';
-import { evalParam, evalAny } from '@core/params';
+import { evalParam, evalAny, ease } from '@core/params';
 import { FLICKS, type Time } from '@core/time';
 import { clipEnd, transitionRange } from '@core/timeline';
 import {
@@ -891,8 +891,8 @@ export class Renderer {
   private renderTransition(acc: Target, seq: Sequence, tr: Transition, t: Time, scale: number, depth: number): Target {
     const gl = this.gl;
     const r = transitionRange(tr);
-    let p = (t - r.start) / Math.max(1, tr.duration);
-    if (tr.easing === 'ease' || tr.easing === 'smooth') p = p * p * (3 - 2 * p);
+    const x = Math.min(1, Math.max(0, (t - r.start) / Math.max(1, tr.duration)));
+    const p = tr.easing === 'hold' ? x : ease(tr.easing, x);
     const layerFor = (clipId: string | null): Target => {
       const empty = this.pool.get(acc.width, acc.height);
       empty.clear();
