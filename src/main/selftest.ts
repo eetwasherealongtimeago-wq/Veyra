@@ -41,6 +41,8 @@ export async function runSelfTest(win: BrowserWindow) {
     if (!binPath('ffprobe')) failures.push('ffprobe not found');
 
     report.renderer = await win.webContents.executeJavaScript(`(async () => {
+      // Give a slow machine (or a CI runner drawing in software) time to render the editor.
+      for (let i = 0; i < 100 && !(document.querySelector('.titlebar') && document.querySelector('.timeline')); i++) await new Promise((r) => setTimeout(r, 200));
       const gl = document.createElement('canvas').getContext('webgl2');
       const enc = async (codec) => { try { return (await VideoEncoder.isConfigSupported({ codec, width: 1920, height: 1080, bitrate: 8e6, framerate: 30 })).supported; } catch { return false; } };
       const dec = async (codec) => { try { return (await VideoDecoder.isConfigSupported({ codec, codedWidth: 1920, codedHeight: 1080 })).supported; } catch { return false; } };

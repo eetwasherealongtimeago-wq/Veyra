@@ -30,6 +30,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Update helper tests on this OS (swap, restore, rollback)
+        run: npx vitest run tests/update-helper.test.ts
       - name: Fetch FFmpeg
         run: node scripts/fetch-ffmpeg.mjs ${{ matrix.target }}
         env:

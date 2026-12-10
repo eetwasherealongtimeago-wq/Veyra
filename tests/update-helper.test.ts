@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodS
 import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAC_HELPER } from '../src/main/services/update-helpers';
+import { MAC_HELPER, WIN_HELPER } from '../src/main/services/update-helpers';
 import { compareVersions } from '../src/shared/semver';
 
 const hasSh = process.platform !== 'win32' && spawnSync('sh', ['-c', 'true']).status === 0;
@@ -65,6 +65,59 @@ describe.skipIf(!hasSh)('macOS update helper', () => {
     expect(version(join(d, 'Applications', 'Veyra.app'))).toBe('1');
     expect(version(join(d, 'previous', 'Veyra.app'))).toBe('2');
   }, 20000);
+});
+
+/**
+ * Windows helper, run for real by PowerShell (CI runs this file on Windows). Fake
+ * installers "install" a version by writing it to installed.txt; the fake app writes
+ * the health marker only when version 2 is installed and the build is healthy.
+ */
+function winSetup(healthy: boolean) {
+  const d = mkdtempSync(join(tmpdir(), 'veyra-upd-'));
+  const state = join(d, 'installed.txt');
+  writeFileSync(state, '1');
+  writeFileSync(join(d, 'new.cmd'), `@echo off\r\n> "${state}" echo 2\r\nexit /b 0\r\n`);
+  writeFileSync(join(d, 'old.cmd'), `@echo off\r\n> "${state}" echo 1\r\nexit /b 0\r\n`);
+  writeFileSync(join(d, 'broken.cmd'), `@echo off\r\nexit /b 3\r\n`);
+  writeFileSync(join(d, 'app.cmd'), `@echo off\r\n>> "${join(d, 'opened')}" echo started\r\n${healthy ? `findstr /c:"2" "${state}" >nul && type nul > "${join(d, 'healthy')}"\r\n` : ''}exit /b 0\r\n`);
+  writeFileSync(join(d, 'helper.ps1'), WIN_HELPER);
+  return d;
+}
+
+function winRun(d: string, installer: string, timeout = 3): Promise<number> {
+  const app = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 400)']);
+  return new Promise((resolve) => {
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'helper.ps1'), '-AppPid', String(app.pid), '-Installer', join(d, installer), '-Previous', join(d, 'old.cmd'), '-Exe', join(d, 'app.cmd'), '-Marker', join(d, 'healthy'), '-Failed', join(d, 'failed'), '-Timeout', String(timeout)], { stdio: 'ignore', windowsHide: true });
+    p.on('exit', (code) => resolve(code ?? -1));
+  });
+}
+
+const installed = (d: string) => readFileSync(join(d, 'installed.txt'), 'utf8').trim();
+const opened = (d: string) => (existsSync(join(d, 'opened')) ? readFileSync(join(d, 'opened'), 'utf8').trim().split(/\r?\n/).length : 0);
+
+describe.skipIf(process.platform !== 'win32')('Windows update helper', () => {
+  it('installs the new version and starts it', async () => {
+    const d = winSetup(true);
+    expect(await winRun(d, 'new.cmd')).toBe(0);
+    expect(installed(d)).toBe('2');
+    expect(existsSync(join(d, 'failed'))).toBe(false);
+    expect(opened(d)).toBe(1);
+  }, 30000);
+
+  it('reinstalls the previous version when the new one does not start', async () => {
+    const d = winSetup(false);
+    expect(await winRun(d, 'new.cmd', 2)).toBe(1);
+    expect(installed(d)).toBe('1');
+    expect(readFileSync(join(d, 'failed'), 'utf8')).toContain('restored');
+    expect(opened(d)).toBe(2); // the new version, then the restored one
+  }, 30000);
+
+  it('reinstalls the previous version when the installer fails', async () => {
+    const d = winSetup(true);
+    expect(await winRun(d, 'broken.cmd')).toBe(1);
+    expect(installed(d)).toBe('1');
+    expect(readFileSync(join(d, 'failed'), 'utf8')).toContain('restored');
+  }, 30000);
 });
 
 describe('version ordering', () => {
