@@ -415,7 +415,7 @@ function MenuList({ items, x, y, close, minWidth, level = 0 }: { items: MenuItem
               className={cx('menu-item', it.disabled && 'disabled', it.danger && 'danger', focus === i && 'focus', sub?.i === i && 'open')}
               onPointerEnter={(e) => {
                 setFocus(i);
-                if (it.submenu) {
+                if (it.submenu?.length && !it.disabled) {
                   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                   setSub({ i, x: r.right, y: r.top - 4 });
                 } else setSub(null);
@@ -434,7 +434,7 @@ function MenuList({ items, x, y, close, minWidth, level = 0 }: { items: MenuItem
           ),
         )}
       </div>
-      {sub && items[sub.i]?.submenu && <MenuList items={items[sub.i].submenu!} x={sub.x} y={sub.y} close={close} level={level + 1} minWidth={ref.current?.offsetWidth} />}
+      {sub && !!items[sub.i]?.submenu?.length && !items[sub.i].disabled && <MenuList items={items[sub.i].submenu!} x={sub.x} y={sub.y} close={close} level={level + 1} minWidth={ref.current?.offsetWidth} />}
     </>
   );
 }

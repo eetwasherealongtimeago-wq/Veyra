@@ -3,6 +3,7 @@ import { useMemo, useRef, useState, useEffect } from 'react';
 import type { Bin, MediaItem, Sequence } from '@core/model';
 import { formatDuration, rateLabel, FLICKS } from '@core/time';
 import { createBin } from '@core/factory';
+import { uid } from '@core/ids';
 import { act, store, useProject } from '../state/project';
 import { editor, useEditor } from '../state/editor';
 import { source } from '../services/transport';
@@ -32,6 +33,9 @@ export function MediaPool() {
   const offline = useEditor((s) => s.offline);
   const jobs = useEditor((s) => s.jobs);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Items dragged inside the pool (media, sequences, bins) and the bin under the pointer.
+  const poolDrag = useRef<string[] | null>(null);
+  const [dropBin, setDropBin] = useState<string | null>(null);
   const [, force] = useState(0);
   useEffect(() => onCacheUpdate(() => force((x) => x + 1)), []);
   useEffect(() => {
@@ -85,6 +89,67 @@ export function MediaPool() {
     setRenaming(b.id);
   };
 
+  /** Bin `id` is `target` or contains it, so `target` can't become its parent. */
+  const contains = (id: string, target: string): boolean => {
+    for (let b: Bin | undefined = bins[target]; b; b = b.parentId ? bins[b.parentId] : undefined) if (b.id === id) return true;
+    return false;
+  };
+  const moveToBin = (ids: string[], target: string) => {
+    const movable = ids.filter((id) => !bins[id] || !contains(id, target));
+    if (!movable.length || !bins[target]) return;
+    act(movable.length === 1 ? 'Move to bin' : `Move ${movable.length} items to bin`, (p) => {
+      for (const id of movable) {
+        if (p.media[id]) p.media[id].binId = target;
+        else if (p.sequences[id]) p.sequences[id].binId = target;
+        else if (p.bins[id]) p.bins[id].parentId = target;
+      }
+    });
+  };
+  const binPath = (b: Bin): string => {
+    const names: string[] = [];
+    for (let x: Bin | undefined = b; x; x = x.parentId ? bins[x.parentId] : undefined) names.unshift(x.parentId ? x.name : 'Project');
+    return names.join(' / ');
+  };
+  /** "Move to" submenu for items `ids`, which currently sit in bin `here`. */
+  const moveMenu = (ids: string[], here: string): MenuItem => {
+    const targets = Object.values(bins)
+      .filter((b) => b.id !== here && !ids.some((id) => bins[id] && contains(id, b.id)))
+      .map((b) => ({ b, path: binPath(b) }))
+      .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+    return { label: 'Move to', disabled: !targets.length, submenu: targets.map(({ b, path }) => ({ label: path, run: () => moveToBin(ids, b.id) })) };
+  };
+  const startPoolDrag = (e: React.DragEvent, ids: string[]) => {
+    poolDrag.current = ids;
+    e.dataTransfer.setData('application/x-veyra-pool', JSON.stringify(ids));
+    e.dataTransfer.effectAllowed = e.dataTransfer.effectAllowed === 'copy' ? 'copyMove' : 'move';
+  };
+  const endPoolDrag = () => {
+    poolDrag.current = null;
+    setDropBin(null);
+  };
+  /** Drop handlers that make an element accept pool items into bin `target`. */
+  const binDrop = (target: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      const ids = poolDrag.current;
+      if (!ids || ids.every((id) => id === target || (bins[id] && contains(id, target)))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      if (dropBin !== target) setDropBin(target);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node) && dropBin === target) setDropBin(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      const ids = poolDrag.current;
+      if (!ids) return;
+      e.preventDefault();
+      e.stopPropagation();
+      moveToBin(ids, target);
+      endPoolDrag();
+    },
+  });
+
   const removeMedia = async (ids: string[]) => {
     const used = ids.reduce((n, id) => n + mediaUsage(store.state, id), 0);
     if (used) {
@@ -116,6 +181,7 @@ export function MediaPool() {
       contextMenu(e, [
         { label: 'Open', run: () => setBinId(b.id) },
         { label: 'Rename', run: () => setRenaming(b.id) },
+        moveMenu([b.id], b.parentId ?? rootId),
         { separator: true },
         {
           label: 'Delete bin',
@@ -139,12 +205,13 @@ export function MediaPool() {
         { label: 'Open in timeline', run: () => E.openSequence(s.id) },
         { label: 'Rename', run: () => setRenaming(s.id) },
         { label: 'Sequence settings…', run: () => useEditor.setState({ dialog: { kind: 'sequenceSettings', sequenceId: s.id } }) },
+        moveMenu([s.id], bins[s.binId] ? s.binId : rootId),
         {
           label: 'Duplicate',
           run: () =>
             act('Duplicate sequence', (p) => {
               const copy = structuredClone(p.sequences[s.id]) as Sequence;
-              copy.id = `seq_${Math.random().toString(36).slice(2, 10)}`;
+              copy.id = uid('seq');
               copy.name = `${s.name} copy`;
               copy.createdAt = Date.now();
               p.sequences[copy.id] = copy;
@@ -179,6 +246,7 @@ export function MediaPool() {
       { label: m.proxy ? 'Rebuild proxy' : 'Create proxy', disabled: m.kind !== 'video', run: () => ids.forEach((id) => void createProxy(id)) },
       { label: 'Use proxy for playback', disabled: !m.proxy, checked: store.state.settings.useProxies, run: () => act('Toggle proxies', (p) => void (p.settings.useProxies = !p.settings.useProxies)) },
       { label: 'Rename', run: () => setRenaming(m.id) },
+      moveMenu(ids, bins[m.binId] ? m.binId : rootId),
       {
         label: 'Label',
         submenu: (Object.keys(LABELS) as (keyof typeof LABELS)[]).map((l) => ({ label: l === 'none' ? 'None' : l[0].toUpperCase() + l.slice(1), checked: m.label === l, run: () => act('Label media', (p) => { for (const id of ids) p.media[id].label = l; }) })),
@@ -229,7 +297,7 @@ export function MediaPool() {
         } else if (e.key === 'F2' && sel.length === 1) setRenaming(sel[0]);
       }}
       onDragOver={(e) => {
-        if (dragState.media) return;
+        if (dragState.media || poolDrag.current) return;
         e.preventDefault();
         setOver(true);
       }}
@@ -238,7 +306,7 @@ export function MediaPool() {
       }}
       onDrop={(e) => {
         setOver(false);
-        if (dragState.media || !e.dataTransfer.files.length) return;
+        if (dragState.media || poolDrag.current || !e.dataTransfer.files.length) return;
         e.preventDefault();
         void importMedia([...e.dataTransfer.files].map((f) => window.veyra.fs.pathForFile(f)), binId);
       }}
@@ -267,7 +335,7 @@ export function MediaPool() {
             {crumbs.map((b, i) => (
               <span key={b.id}>
                 {i > 0 && <Icon name="chevronRight" size={10} />}
-                <button type="button" className={cx(i === crumbs.length - 1 && 'cur')} onClick={() => setBinId(b.id)}>
+                <button type="button" className={cx(i === crumbs.length - 1 && 'cur', dropBin === b.id && 'drop-target')} onClick={() => setBinId(b.id)} {...binDrop(b.id)}>
                   {b.parentId ? b.name : 'Project'}
                 </button>
               </span>
@@ -301,7 +369,17 @@ export function MediaPool() {
         {entries.map((en) => {
           if (en.kind === 'bin')
             return (
-              <div key={en.bin.id} className={cx('pool-item bin', mode)} onDoubleClick={() => setBinId(en.bin.id)} onContextMenu={(e) => menuFor(e, en)} onClick={() => mode === 'list' && setBinId(en.bin.id)}>
+              <div
+                key={en.bin.id}
+                className={cx('pool-item bin', mode, dropBin === en.bin.id && 'drop-target')}
+                draggable={renaming !== en.bin.id}
+                onDragStart={(e) => startPoolDrag(e, [en.bin.id])}
+                onDragEnd={endPoolDrag}
+                {...binDrop(en.bin.id)}
+                onDoubleClick={() => setBinId(en.bin.id)}
+                onContextMenu={(e) => menuFor(e, en)}
+                onClick={() => mode === 'list' && setBinId(en.bin.id)}
+              >
                 {mode === 'grid' ? (
                   <div className="thumb folder">
                     <Icon name="folder" size={22} />
@@ -317,6 +395,9 @@ export function MediaPool() {
               <div
                 key={en.s.id}
                 className={cx('pool-item seq', mode, activeSeq === en.s.id && 'active')}
+                draggable={renaming !== en.s.id}
+                onDragStart={(e) => startPoolDrag(e, [en.s.id])}
+                onDragEnd={endPoolDrag}
                 onDoubleClick={() => E.openSequence(en.s.id)}
                 onContextMenu={(e) => menuFor(e, en)}
                 data-tip={`${en.s.settings.width}×${en.s.settings.height}, ${rateLabel(en.s.settings.frameRate)} fps`}
@@ -355,8 +436,12 @@ export function MediaPool() {
                 dragState.media = ids;
                 e.dataTransfer.setData('application/x-veyra-media', JSON.stringify(ids));
                 e.dataTransfer.effectAllowed = 'copy';
+                startPoolDrag(e, ids);
               }}
-              onDragEnd={() => setTimeout(() => (dragState.media = null), 0)}
+              onDragEnd={() => {
+                setTimeout(() => (dragState.media = null), 0);
+                endPoolDrag();
+              }}
               onClick={(e) => clickMedia(m.id, e)}
               onDoubleClick={() => openMedia(m)}
               onContextMenu={(e) => menuFor(e, en)}
