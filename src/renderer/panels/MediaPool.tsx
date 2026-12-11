@@ -19,6 +19,7 @@ import { dragState } from './timeline/Timeline';
 import { LABELS } from './timeline/draw';
 import { keysFor } from '../services/commands';
 import { editImageInPhoto } from '../services/roundtrip';
+import { openSceneDialog } from '../services/scenes';
 
 type Entry = { kind: 'bin'; bin: Bin } | { kind: 'media'; m: MediaItem } | { kind: 'seq'; s: Sequence };
 
@@ -266,6 +267,7 @@ export function MediaPool({ tabs }: { tabs?: React.ReactNode } = {}) {
         submenu: (Object.keys(LABELS) as (keyof typeof LABELS)[]).map((l) => ({ label: l === 'none' ? 'None' : l[0].toUpperCase() + l.slice(1), checked: m.label === l, run: () => act('Label media', (p) => { for (const id of ids) p.media[id].label = l; }) })),
       },
       ...(m.kind === 'image' ? [{ label: 'Edit in photo mode', run: () => void editImageInPhoto(m.id) }] : []),
+      ...(m.kind === 'video' ? [{ label: 'Detect scenes…', run: () => openSceneDialog({ kind: 'media', mediaId: m.id }) }] : []),
       { separator: true },
       { label: 'Show file', run: () => void window.veyra.app.showItemInFolder(m.path) },
       {

@@ -12,6 +12,7 @@ import { importMedia, MEDIA_FILTERS } from './media';
 import * as P from './photo';
 import { createCaptions, exportCaptions, transcribeMedia } from './transcribe';
 import { canEditImageInPhoto, canReturnToVideo, editFrameInPhoto, editImageInPhoto, returnToVideo } from './roundtrip';
+import { openSceneDialog } from './scenes';
 import type { MenuItemSpec } from '@shared/ipc';
 import { PHOTO_COMMANDS, clearOrDeleteLayer } from '../photo/commands';
 
@@ -130,6 +131,7 @@ export const COMMANDS: Command[] = [
   { id: 'mark.marker', label: 'Add marker', group: 'Mark', keys: ['M'], run: E.addMarker },
   { id: 'mark.matchFrame', label: 'Match frame', group: 'Mark', keys: ['F'], run: E.matchFrame },
   // Between video and photo mode, without exporting
+  { id: 'clip.detectScenes', label: 'Detect scenes…', group: 'Clip', run: () => openSceneDialog(), enabled: hasSeq },
   { id: 'clip.frameToPhoto', label: 'Edit frame in photo mode', group: 'Clip', run: () => void editFrameInPhoto(), enabled: hasSeq },
   { id: 'clip.imageToPhoto', label: 'Edit image in photo mode', group: 'Clip', run: () => void editImageInPhoto(), enabled: canEditImageInPhoto },
   { id: 'photo.back', label: 'Back to video project', group: 'File', mode: 'photo', run: () => void returnToVideo(), enabled: canReturnToVideo, global: true },
@@ -356,7 +358,7 @@ export const menusFor = (mode: Mode = currentMode()): Menu[] => (mode === 'photo
 export const MENUS: Menu[] = [
   { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'file.import', 'file.importFolder', 'file.relink', '-', 'file.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
   { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInsert', 'edit.delete', 'edit.rippleDelete', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.split', 'edit.splitAll', 'edit.rippleStart', 'edit.rippleEnd', 'edit.link', 'edit.enable'] },
-  { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'media.transcribe', '-', 'clip.frameToPhoto', 'clip.imageToPhoto', '-', 'mark.matchFrame'] },
+  { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'media.transcribe', 'clip.detectScenes', '-', 'clip.frameToPhoto', 'clip.imageToPhoto', '-', 'mark.matchFrame'] },
   { label: 'Sequence', items: ['seq.new', 'seq.settings', '-', 'seq.addVideo', 'seq.addAudio', '-', 'seq.captions', 'seq.exportCaptions', '-', 'mark.in', 'mark.out', 'mark.clip', 'mark.clear', 'mark.marker', '-', 'tl.snap', 'tl.linked', 'tl.zoomIn', 'tl.zoomOut', 'tl.zoomFit'] },
   { label: 'Playback', items: ['play.toggle', 'play.forward', 'play.reverse', 'play.stop', '-', 'play.prevFrame', 'play.nextFrame', 'play.prevEdit', 'play.nextEdit', 'play.start', 'play.end', '-', 'play.loop', 'play.inOut'] },
   { label: 'View', items: ['layout.edit', 'layout.composite', 'layout.color', 'layout.audio', 'layout.deliver', '-', 'view.scopes', 'view.palette', 'view.fullscreen'] },

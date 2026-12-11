@@ -8,6 +8,7 @@ import { stepRegion, type RegionState } from './track/region';
 import type { Sim } from '@core/tracking';
 import type { SourceColor } from '@core/hdr';
 import { canDrawHdr, hdrThumbnails } from './hdrThumbs';
+import { frameChange, hsvFrame, type FrameChanges } from '@core/scenes';
 
 export type AnalysisRequest =
   | { id: number; type: 'probe'; path: string }
@@ -17,6 +18,8 @@ export type AnalysisRequest =
   | { id: number; type: 'motion'; path: string; fps: number; first: number; count: number }
   /** Follow a box from source frame `from` to `to` (either direction); poses are fractions of the frame from its centre. */
   | { id: number; type: 'track'; path: string; fps: number; from: number; to: number; start: TrackPose }
+  /** How much each frame changes from the three before it, for scene cut detection. */
+  | { id: number; type: 'scenes'; path: string; fps: number; first: number; count: number }
   | { id: number; type: 'cancel'; target: number };
 
 export interface TrackPose {
@@ -232,6 +235,47 @@ async function motion(id: number, path: string, fps: number, first: number, coun
   ctx.postMessage({ id, done: true, result });
 }
 
+/** Scene cuts need the picture's layout and colour, not detail. */
+const SCENE_HEIGHT = 72;
+
+async function scenes(id: number, path: string, fps: number, first: number, count: number) {
+  const track = (await openInput(path).video) as InputVideoTrack | null;
+  if (!track) throw new Error('This clip has no video to analyze');
+  if (!(await track.canDecode())) throw new Error("This clip's video can't be decoded here. Create optimized media for it first");
+  const cw = await track.getCodedWidth();
+  const ch = await track.getCodedHeight();
+  const h = Math.min(SCENE_HEIGHT, ch);
+  const w = Math.max(16, Math.round((cw * h) / ch));
+  const sink = new CanvasSink(track, { width: w, height: h, fit: 'fill', rotation: 0, poolSize: 1 } as never);
+  const times = Array.from({ length: count }, (_, i) => (first + i + 0.5) / fps);
+  const out: FrameChanges = { back1: new Float32Array(count).fill(NaN), back2: new Float32Array(count).fill(NaN), back3: new Float32Array(count).fill(NaN) };
+  const recent: (Uint8Array | null)[] = [];
+  let lastPost = 0;
+  let i = 0;
+  for await (const wc of sink.canvasesAtTimestamps(times)) {
+    if (cancelled.has(id)) throw new Error('cancelled');
+    let cur: Uint8Array | null = null;
+    if (wc) {
+      const g = (wc.canvas as OffscreenCanvas).getContext('2d', { willReadFrequently: true } as never) as OffscreenCanvasRenderingContext2D;
+      cur = hsvFrame(g.getImageData(0, 0, w, h).data, w * h);
+    }
+    // A frame that didn't decode repeats the one before, as playback shows it.
+    cur ??= recent[0] ?? null;
+    if (cur) {
+      const arrs = [out.back1, out.back2, out.back3];
+      for (let k = 0; k < 3; k++) if (recent[k]) arrs[k][i] = frameChange(recent[k]!, cur);
+    }
+    recent.unshift(cur);
+    recent.length = Math.min(recent.length, 3);
+    i++;
+    if (performance.now() - lastPost > 150) {
+      lastPost = performance.now();
+      ctx.postMessage({ id, partial: true, progress: i / count });
+    }
+  }
+  ctx.postMessage({ id, done: true, result: out }, [out.back1.buffer, out.back2.buffer, out.back3.buffer]);
+}
+
 /** Analysis height for the object tracker: small objects need more detail than camera motion. */
 const TRACK_HEIGHT = 540;
 
@@ -318,6 +362,7 @@ ctx.onmessage = async (e: MessageEvent<AnalysisRequest>) => {
     else if (r.type === 'peaks') await peaks(r.id, r.path, r.binsPerSec);
     else if (r.type === 'motion') await motion(r.id, r.path, r.fps, r.first, r.count);
     else if (r.type === 'track') await track(r.id, r.path, r.fps, r.from, r.to, r.start);
+    else if (r.type === 'scenes') await scenes(r.id, r.path, r.fps, r.first, r.count);
   } catch (err) {
     ctx.postMessage({ id: r.id, done: true, error: (err as Error).message ?? String(err) });
   } finally {

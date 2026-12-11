@@ -738,3 +738,25 @@
 .raw-preview { max-width: 100%; max-height: 100%; }
 .raw-busy { position: absolute; right: 10px; top: 10px; }
 .raw-camera { color: var(--text-2); }
+
+/* Detect scenes */
+.scenes-busy { display: flex; align-items: center; gap: 12px; padding: 18px 0; color: var(--text-2); font-size: var(--fs-s); }
+.scenes-busy .eq-bar { flex: 1; }
+.scenes-graph { background: var(--viewer); border-radius: 3px; padding: 6px 8px 4px; }
+.scenes-graph-head { display: flex; justify-content: space-between; color: var(--text-3); font-size: var(--fs-xs); margin-bottom: 4px; }
+.scenes-graph canvas { display: block; width: 100%; cursor: pointer; }
+.scenes-bar { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: var(--fs-s); }
+.scenes-bar > label { color: var(--text-2); }
+.scenes-sens { color: var(--text-3); min-width: 100px; }
+.scenes-count { margin-left: auto; color: var(--text-2); }
+.scenes-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; max-height: 300px; overflow-y: auto; padding: 2px; }
+.scene-card { display: flex; flex-direction: column; gap: 4px; padding: 0; background: none; border: 0; text-align: left; color: var(--text); cursor: pointer; font: inherit; }
+.scene-card:disabled { cursor: default; }
+.scene-thumb { display: block; aspect-ratio: 16 / 9; background: #141414; border-radius: 3px; overflow: hidden; outline: 1px solid transparent; outline-offset: 1px; }
+.scene-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scene-card:not(:disabled):hover .scene-thumb { outline-color: var(--line-strong); }
+.scene-card:focus-visible .scene-thumb { outline-color: var(--select); }
+.scene-label { display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-xs); color: var(--text-2); }
+.scene-label > span:first-child { color: var(--text); }
+.scene-card.skipped .scene-thumb { opacity: 0.35; }
+.scene-card.skipped .scene-label > span:first-child { color: var(--text-3); }

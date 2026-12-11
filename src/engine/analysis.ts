@@ -1,6 +1,7 @@
 /** Main-thread client for the analysis workers (a small pool). */
 import type { AnalysisRequest, MbProbe, MotionResult, TrackPose, TrackResult } from './analysis.worker';
 import type { SourceColor } from '@core/hdr';
+import { joinChanges, type FrameChanges } from '@core/scenes';
 export type { TrackPose, TrackResult };
 type DistOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
 
@@ -131,4 +132,34 @@ export async function analyzeMotion(path: string, fps: number, first: number, co
  */
 export function trackRegion(path: string, fps: number, from: number, to: number, start: TrackPose, onSamples: (samples: number[][], progress: number) => void, signal?: AbortSignal): Promise<TrackResult> {
   return P().run({ type: 'track', path, fps, from, to, start }, (m) => onSamples(m.samples ?? [], m.progress), undefined, signal);
+}
+
+/**
+ * How much each source frame (`first` to `first + count - 1`, at `fps`) changes from the three
+ * before it, for scene cut detection. Long clips are split across the workers; each part starts
+ * three frames into the one before so every frame is compared with its predecessors.
+ */
+export async function analyzeSceneChanges(path: string, fps: number, first: number, count: number, onProgress: (p: number) => void, signal?: AbortSignal): Promise<FrameChanges> {
+  const pool = P();
+  const OVER = 3;
+  const parts = Math.max(1, Math.min(pool.size, Math.floor(count / 240)));
+  const per = Math.ceil(count / parts);
+  const done = new Array(parts).fill(0);
+  const total = count + (parts - 1) * OVER;
+  const chunks = await Promise.all(
+    Array.from({ length: parts }, (_, i) => {
+      const a = Math.max(0, i * per - (i ? OVER : 0));
+      const n = Math.min(count, (i + 1) * per) - a;
+      return pool.run<FrameChanges>(
+        { type: 'scenes', path, fps, first: first + a, count: n },
+        (m) => {
+          done[i] = m.progress * n;
+          onProgress(done.reduce((s, v) => s + v, 0) / total);
+        },
+        i,
+        signal,
+      );
+    }),
+  );
+  return joinChanges(chunks, OVER);
 }

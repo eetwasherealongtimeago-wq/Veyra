@@ -11,6 +11,7 @@ import * as E from '../../services/edit';
 import { importMedia } from '../../services/media';
 import { keysFor, runCommand } from '../../services/commands';
 import { editImageInPhoto } from '../../services/roundtrip';
+import { openSceneDialog } from '../../services/scenes';
 import { IconButton, Select, contextMenu, cx, Slider, type MenuItem } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { drawBase, drawOverlay, LABELS, type DrawState } from './draw';
@@ -712,6 +713,7 @@ function TimelineBody({ seq }: { seq: Sequence }) {
         { label: 'Reveal in media', disabled: !c.mediaId, run: () => useEditor.setState({ mediaSelection: c.mediaId ? [c.mediaId] : [], focus: 'media' }) },
         { label: 'Show file', disabled: !c.mediaId, run: () => c.mediaId && window.veyra.app.showItemInFolder(store.state.media[c.mediaId].path) },
         { separator: true },
+        ...(c.mediaId && store.state.media[c.mediaId]?.kind === 'video' && hit.row.track.kind === 'video' ? [{ label: 'Detect scenes…', run: () => openSceneDialog({ kind: 'clip', seqId: store.state.activeSequenceId!, clipId: c.id }) }] : []),
         { label: 'Edit frame in photo mode', run: () => runCommand('clip.frameToPhoto') },
         ...(c.mediaId && store.state.media[c.mediaId]?.kind === 'image' ? [{ label: 'Edit image in photo mode', run: () => void editImageInPhoto(c.mediaId!) }] : []),
       ];

@@ -24,6 +24,7 @@ import logo from '../assets/logo.svg';
 
 const UpscaleDialog = lazy(() => import('../photo/AiDialogs').then((m) => ({ default: m.UpscaleDialog })));
 const RawDialog = lazy(() => import('../photo/RawDialog').then((m) => ({ default: m.RawDialog })));
+const SceneDialog = lazy(() => import('./SceneDialog').then((m) => ({ default: m.SceneDialog })));
 const LensBlurDialog = lazy(() => import('../photo/AiDialogs').then((m) => ({ default: m.LensBlurDialog })));
 
 export function Dialogs() {
@@ -71,6 +72,12 @@ export function Dialogs() {
       return (
         <Suspense fallback={null}>
           <RawDialog path={d.path} mode={d.mode} close={close} />
+        </Suspense>
+      );
+    case 'scenes':
+      return (
+        <Suspense fallback={null}>
+          <SceneDialog target={d.target} close={close} />
         </Suspense>
       );
     case 'lensBlur':

@@ -51,6 +51,7 @@ export type Dialog =
   | { kind: 'aiUpscale' }
   | { kind: 'raw'; path: string; mode: 'new' | 'layer' }
   | { kind: 'lensBlur' }
+  | { kind: 'scenes'; target: import('../services/scenes').SceneTarget }
   | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }
