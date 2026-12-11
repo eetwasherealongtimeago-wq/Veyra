@@ -760,3 +760,7 @@
 .scene-label > span:first-child { color: var(--text); }
 .scene-card.skipped .scene-thumb { opacity: 0.35; }
 .scene-card.skipped .scene-label > span:first-child { color: var(--text-3); }
+
+/* Remove pauses */
+.pauses-sum { margin: 10px 0 12px; color: var(--text); font-size: var(--fs); }
+.pauses-db { min-width: 48px; color: var(--text-2); }

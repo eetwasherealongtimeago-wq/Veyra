@@ -52,6 +52,7 @@ export type Dialog =
   | { kind: 'raw'; path: string; mode: 'new' | 'layer' }
   | { kind: 'lensBlur' }
   | { kind: 'scenes'; target: import('../services/scenes').SceneTarget }
+  | { kind: 'pauses'; seqId: string }
   | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }
