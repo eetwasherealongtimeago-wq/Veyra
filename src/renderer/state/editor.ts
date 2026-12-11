@@ -53,6 +53,7 @@ export type Dialog =
   | { kind: 'lensBlur' }
   | { kind: 'scenes'; target: import('../services/scenes').SceneTarget }
   | { kind: 'pauses'; seqId: string }
+  | { kind: 'duck'; seqId: string }
   | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }

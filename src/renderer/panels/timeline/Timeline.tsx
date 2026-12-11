@@ -715,6 +715,7 @@ function TimelineBody({ seq }: { seq: Sequence }) {
         { separator: true },
         ...(c.mediaId && store.state.media[c.mediaId]?.kind === 'video' && hit.row.track.kind === 'video' ? [{ label: 'Detect scenes…', run: () => openSceneDialog({ kind: 'clip', seqId: store.state.activeSequenceId!, clipId: c.id }) }] : []),
         { label: 'Remove pauses…', run: () => runCommand('clip.removePauses') },
+        ...(hit.row.track.kind === 'audio' ? [{ label: 'Duck music under speech…', run: () => runCommand('audio.duck') }] : []),
         { label: 'Edit frame in photo mode', run: () => runCommand('clip.frameToPhoto') },
         ...(c.mediaId && store.state.media[c.mediaId]?.kind === 'image' ? [{ label: 'Edit image in photo mode', run: () => void editImageInPhoto(c.mediaId!) }] : []),
       ];

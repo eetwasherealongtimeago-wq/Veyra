@@ -764,3 +764,10 @@
 /* Remove pauses */
 .pauses-sum { margin: 10px 0 12px; color: var(--text); font-size: var(--fs); }
 .pauses-db { min-width: 48px; color: var(--text-2); }
+
+/* Duck music */
+.duck-tracks { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.duck-track { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: var(--fs-s); }
+.duck-track-name { color: var(--text); }
+.duck-track-clips { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duck-row { justify-content: space-between; width: 100%; }

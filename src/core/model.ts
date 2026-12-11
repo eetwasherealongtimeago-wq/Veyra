@@ -338,6 +338,8 @@ export interface AudioProps {
   stream: number;
   /** -1 = mix all channels; otherwise use a single source channel (dual-mono split). */
   channel: number;
+  /** Automatic ducking under speech, in dB added to the gain (keyframed; absent when not ducked). */
+  duck?: Param;
 }
 
 export interface TextStyle {

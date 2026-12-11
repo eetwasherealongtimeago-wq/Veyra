@@ -13,6 +13,7 @@ import { FLICKS, formatTimecode, frameDuration, rateLabel, formatDuration, type 
 import { fixTransitions, clipEnd } from '@core/timeline';
 import { act, actSeq, useProject, useSequence } from '../state/project';
 import { useEditor } from '../state/editor';
+import { removeDuck } from '../services/duck';
 import { program } from '../services/transport';
 import * as E from '../services/edit';
 import { createProxy, ensurePlayable, baseName, codecLabel } from '../services/media';
@@ -302,6 +303,16 @@ function ClipProps({ seq, clips, primary }: { seq: Sequence; clips: Clip[]; prim
         <Section title="Audio">
           <ParamField seq={seq} clip={audioClip} ids={aIds} acc={(c) => c.audio?.gain} label="Gain" min={-60} max={24} unit=" dB" def={0} step={0.1} precision={1} />
           <ParamField seq={seq} clip={audioClip} ids={aIds} acc={(c) => c.audio?.pan} label="Pan" min={-1} max={1} def={0} step={0.01} precision={2} />
+          {audioClip.audio?.duck?.keys?.length ? (
+            <Row label="Ducking">
+              <span className="form-inline duck-row">
+                <span className="muted">Down to {Math.min(...audioClip.audio.duck.keys.map((k) => k.v))} dB under speech</span>
+                <Button small onClick={() => removeDuck(seq.id, aIds)}>
+                  Remove
+                </Button>
+              </span>
+            </Row>
+          ) : null}
           {media?.audio && streamChannels(media.audio, audioClip.audio!.stream) > 1 && (
             <Row label="Channels">
               <Select<number> value={audioClip.audio!.channel} options={[{ value: -1, label: 'Stereo (as recorded)' }, ...Array.from({ length: Math.min(8, streamChannels(media.audio, audioClip.audio!.stream)) }, (_, i) => ({ value: i, label: `Channel ${i + 1} only (mono)` }))]} onChange={(v) => actSeq('Audio channels', (s) => { for (const id of aIds) s.clips[id].audio!.channel = v; })} />

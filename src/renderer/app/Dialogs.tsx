@@ -24,6 +24,7 @@ import logo from '../assets/logo.svg';
 
 const UpscaleDialog = lazy(() => import('../photo/AiDialogs').then((m) => ({ default: m.UpscaleDialog })));
 const RawDialog = lazy(() => import('../photo/RawDialog').then((m) => ({ default: m.RawDialog })));
+const DuckDialog = lazy(() => import('./DuckDialog').then((m) => ({ default: m.DuckDialog })));
 const PauseDialog = lazy(() => import('./PauseDialog').then((m) => ({ default: m.PauseDialog })));
 const SceneDialog = lazy(() => import('./SceneDialog').then((m) => ({ default: m.SceneDialog })));
 const LensBlurDialog = lazy(() => import('../photo/AiDialogs').then((m) => ({ default: m.LensBlurDialog })));
@@ -73,6 +74,12 @@ export function Dialogs() {
       return (
         <Suspense fallback={null}>
           <RawDialog path={d.path} mode={d.mode} close={close} />
+        </Suspense>
+      );
+    case 'duck':
+      return (
+        <Suspense fallback={null}>
+          <DuckDialog seqId={d.seqId} close={close} />
         </Suspense>
       );
     case 'pauses':

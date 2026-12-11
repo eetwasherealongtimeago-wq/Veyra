@@ -166,6 +166,8 @@ function repairSequence(p: Project, s: Sequence): string[] {
     } else {
       c.audio ??= defaultAudioProps();
       c.audio.effects ??= [];
+      const dk = c.audio.duck as { value?: unknown; keys?: unknown } | undefined;
+      if (dk !== undefined && !(dk && typeof dk === 'object' && Number.isFinite(dk.value) && (dk.keys === undefined || Array.isArray(dk.keys)))) delete c.audio.duck;
     }
     if (c.type === 'media' && c.mediaId && !p.media[c.mediaId]) notes.push(`Clip "${c.name}" refers to media that is no longer in the project.`);
     if (c.type === 'raster' && !(c.raster && c.raster.id && c.raster.rev && c.raster.width > 0 && c.raster.height > 0)) {

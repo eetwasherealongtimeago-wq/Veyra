@@ -2,7 +2,7 @@
 import type { Clip, LabelColor, Project, Sequence } from '@core/model';
 import { FLICKS, formatTimecode, rateToFloat, type Time } from '@core/time';
 import { clipEnd, transitionRange } from '@core/timeline';
-import { gainToDb } from '@core/params';
+import { evalParam, gainToDb } from '@core/params';
 import { DIVIDER_H, RULER_H, rowY, tickSpacing, timeToX, type Layout, type View } from './geometry';
 import { peaksOf, thumbAt } from './cache';
 
@@ -312,6 +312,7 @@ function drawWave(ctx: CanvasRenderingContext2D, s: DrawState, c: Clip, m: NonNu
   }
   const gainDb = c.audio?.gain.value ?? 0;
   const g = Math.pow(10, gainDb / 20);
+  const duck = c.audio?.duck?.keys?.length ? c.audio.duck : null;
   const startX = Math.max(0, Math.floor(x0));
   const endX = Math.min(v.width, Math.ceil(x1));
   const bins = pk.data.length / 2;
@@ -342,11 +343,25 @@ function drawWave(ctx: CanvasRenderingContext2D, s: DrawState, c: Clip, m: NonNu
       if (mn < lo) lo = mn;
       if (mx > hi) hi = mx;
     }
-    const a = Math.min(1, Math.max(Math.abs(lo), Math.abs(hi)) * g);
+    const gx = duck ? g * Math.pow(10, evalParam(duck, tl0, 0) / 20) : g;
+    const a = Math.min(1, Math.max(Math.abs(lo), Math.abs(hi)) * gx);
     // log-ish scaling makes quiet dialogue visible without clipping loud parts
     const amp = a <= 0 ? 0 : Math.max(0, 1 + gainToDb(a) / 54);
     const hh = Math.max(0.5, amp * (h / 2 - 1));
     ctx.fillRect(x, mid - hh, 1, hh * 2);
+  }
+  // Ducking: the level as a line, 0 dB at the top and -40 dB at the bottom.
+  if (duck && h > 12) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = startX; x <= endX; x += 2) {
+      const db = evalParam(duck, ((x - x0) / v.pxPerSec) * FLICKS, 0);
+      const y = Math.round(top + 2 + Math.min(1, -db / 40) * (h - 4)) + 0.5;
+      if (x === startX) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
   }
 }
 

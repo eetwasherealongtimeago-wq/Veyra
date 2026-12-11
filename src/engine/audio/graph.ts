@@ -433,7 +433,7 @@ export function planAudio(project: Project, seq: Sequence, a: Time, b: Time, med
 
 function envelopeAt(plan: AudioClipPlan, t: Time): number {
   const c = plan.clip;
-  let g = dbToGain(evalParam(c.audio!.gain, t - c.start, 0));
+  let g = dbToGain(evalParam(c.audio!.gain, t - c.start, 0) + evalParam(c.audio!.duck, t - c.start, 0));
   for (const [s, e, g0, g1] of plan.fades) {
     if (t < s) {
       g *= g0 === 0 && g1 === 1 ? 0 : 1;
@@ -559,7 +559,7 @@ export function schedulePiece(ctx: BaseAudioContext, graph: MixGraph, piece: Pie
   }
   // gain envelope (clip gain keyframes × transition fades)
   const g = ctx.createGain();
-  const animated = !!c.audio!.gain.keys?.length || plan.fades.some(([s, e]) => e > piece.t0 && s < piece.t1);
+  const animated = !!c.audio!.gain.keys?.length || !!c.audio!.duck?.keys?.length || plan.fades.some(([s, e]) => e > piece.t0 && s < piece.t1);
   const timelineDur = (piece.t1 - piece.t0) / FLICKS / globalRate;
   if (animated) {
     const steps = Math.max(2, Math.min(4000, Math.ceil(timelineDur * 200)));
