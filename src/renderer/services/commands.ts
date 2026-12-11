@@ -339,11 +339,12 @@ export function installShortcuts() {
 export type Menu = { label: string; items: (string | '-')[] };
 export const PHOTO_MENUS: Menu[] = [
   { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'image.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
-  { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'pedit.cut', 'pedit.copy', 'pedit.copyMerged', 'pedit.paste', '-', 'pedit.fillFg', 'pedit.fillBg', 'pedit.clear'] },
-  { label: 'Image', items: ['image.canvas', 'image.size', '-', 'image.cropSel', 'image.trim', '-', 'image.rotateCw', 'image.rotateCcw', 'image.rotate180', 'image.flipH', 'image.flipV', '-', 'image.export'] },
-  { label: 'Layer', items: ['layer.newPixel', 'layer.addImage', 'layer.addText', 'layer.addFill', 'layer.addAdjust', '-', 'layer.viaCopy', 'layer.viaCut', 'layer.duplicate', 'layer.delete', '-', 'mask.add', 'mask.addHide', 'mask.toggle', 'mask.invert', 'mask.apply', 'mask.delete', 'paint.target', '-', 'layer.rasterize', 'layer.mergeDown', 'layer.flatten', '-', 'layer.toggle', 'layer.up', 'layer.down', 'layer.selectUp', 'layer.selectDown'] },
-  { label: 'Select', items: ['select.all', 'select.none', 'select.reselect', 'select.invert', '-', 'select.layer', '-', 'select.expand', 'select.contract', 'select.feather', 'select.border'] },
-  { label: 'View', items: ['pws.edit', 'pws.develop', '-', 'pview.zoomIn', 'pview.zoomOut', 'pview.fit', 'pview.actual', '-', 'view.palette', 'view.fullscreen'] },
+  { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'pedit.cut', 'pedit.copy', 'pedit.copyMerged', 'pedit.paste', '-', 'pedit.fillFg', 'pedit.fillBg', 'pedit.clear', 'pedit.remove'] },
+  { label: 'Image', items: ['image.canvas', 'image.size', 'image.upscale', '-', 'image.cropSel', 'image.trim', '-', 'image.rotateCw', 'image.rotateCcw', 'image.rotate180', 'image.flipH', 'image.flipV', '-', 'image.export'] },
+  { label: 'Layer', items: ['layer.newPixel', 'layer.addImage', 'layer.addText', 'layer.addFill', 'layer.addAdjust', '-', 'layer.viaCopy', 'layer.viaCut', 'layer.duplicate', 'layer.delete', '-', 'mask.add', 'mask.addHide', 'mask.toggle', 'mask.invert', 'mask.apply', 'mask.delete', 'paint.target', 'layer.removeBg', '-', 'layer.rasterize', 'layer.mergeDown', 'layer.flatten', '-', 'layer.toggle', 'layer.up', 'layer.down', 'layer.selectUp', 'layer.selectDown'] },
+  { label: 'Select', items: ['select.all', 'select.none', 'select.reselect', 'select.invert', '-', 'select.subject', 'ptool.object', 'select.layer', '-', 'select.expand', 'select.contract', 'select.feather', 'select.border'] },
+  { label: 'Filter', items: ['filter.lensBlur', 'filter.restore'] },
+  { label: 'View', items: ['pws.edit', 'pws.develop', '-', 'pview.taskBar', '-', 'pview.zoomIn', 'pview.zoomOut', 'pview.fit', 'pview.actual', '-', 'view.palette', 'view.fullscreen'] },
   { label: 'Help', items: ['view.shortcuts', 'app.checkUpdates', 'app.about'] },
 ];
 export const menusFor = (mode: Mode = currentMode()): Menu[] => (mode === 'photo' ? PHOTO_MENUS : MENUS);

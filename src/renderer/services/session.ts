@@ -206,6 +206,11 @@ export async function openImageAsPhoto(path?: string) {
     [path] = await window.veyra.dialog.openFiles({ title: 'Open image', filters: IMAGE_FILTERS });
     if (!path) return;
   }
+  const { isRaw } = await import('../photo/raw');
+  if (isRaw(path)) {
+    useEditor.setState({ dialog: { kind: 'raw', path, mode: 'new' } });
+    return;
+  }
   let info;
   try {
     info = await (await import('./media')).inspect(path);

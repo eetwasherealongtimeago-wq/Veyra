@@ -17,7 +17,7 @@ import { photoState, usePhoto } from './state';
 
 const seqNow = () => canvas(store.state)!;
 
-function selectClip(id: string | null) {
+export function selectClip(id: string | null) {
   useEditor.setState({ selection: id ? [id] : [], selectedTransition: null });
 }
 
@@ -31,29 +31,40 @@ function target(): PaintTarget | null {
   return r.target;
 }
 
-/** The part of a raster an edit can touch: the selection's bounds (mapped), or all of it. */
-function editRect(t: PaintTarget, e: { width: number; height: number }): IRect | null {
+/**
+ * The part of a raster an edit can touch, from canvas pixels mapped to the raster: `area`, or with
+ * it undefined the selection's bounds; all of it when that's null.
+ */
+function editRect(t: PaintTarget, e: { width: number; height: number }, area?: IRect | null): IRect | null {
   const all = { x: 0, y: 0, w: e.width, h: e.height };
-  const b = selection.bounds();
+  const b = area === undefined ? selection.bounds() : area;
   if (!b) return all;
   return intersectRect(transformRect(t.toCanvas.inverse(), b), all);
+}
+
+export interface DrawOptions {
+  /** Keep the drawing inside the selection (default true). */
+  clip?: boolean;
+  /** Canvas pixels the drawing can touch, so only that much is kept for undo. */
+  area?: IRect;
 }
 
 /**
  * Draw over a raster (in canvas pixels via `draw`), limited to the selection, as one undo step.
  * `mode` is how the drawing combines with the pixels already there.
  */
-function drawOnTarget(t: PaintTarget, label: string, draw: (g: OffscreenCanvasRenderingContext2D) => void, mode: GlobalCompositeOperation = 'source-over'): boolean {
+export function drawOnTarget(t: PaintTarget, label: string, draw: (g: OffscreenCanvasRenderingContext2D) => void, mode: GlobalCompositeOperation = 'source-over', opts: DrawOptions = {}): boolean {
   const e = rasters.entry(t.rasterId);
   if (!e) return false;
-  const r = editRect(t, e);
+  const clip = opts.clip ?? true;
+  const r = editRect(t, e, opts.area ?? (clip ? undefined : null));
   if (!r) return false;
   const layer = new OffscreenCanvas(e.width, e.height);
   const g = layer.getContext('2d')!;
   g.setTransform(t.toCanvas);
   draw(g);
   g.setTransform(1, 0, 0, 1, 0, 0);
-  selection.clipTo(g, t.toCanvas);
+  if (clip) selection.clipTo(g, t.toCanvas);
   const before = e.ctx.getImageData(r.x, r.y, r.w, r.h);
   e.ctx.save();
   e.ctx.globalCompositeOperation = mode;
@@ -187,13 +198,13 @@ function rasterOf(bmp: ImageBitmap | OffscreenCanvas, w: number, h: number): Ras
   return rasters.createRaster(w, h, (ctx) => ctx.drawImage(bmp, 0, 0, w, h));
 }
 
-function nextName(base: string): string {
+export function nextName(base: string): string {
   const used = new Set(layers(seqNow()).map((l) => l.track.name));
   for (let i = 1; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`;
 }
 
 /** Insert a pixel layer above `aboveTrackId` (or on top) and select it. Returns the new clip id. */
-function insertPixelLayer(label: string, raster: RasterRef, name: string, aboveTrackId: string | null): string | null {
+export function insertPixelLayer(label: string, raster: RasterRef, name: string, aboveTrackId: string | null): string | null {
   let id: string | null = null;
   actSeq(label, (s) => {
     id = addLayer(s, { kind: 'pixels', raster, name }, aboveTrackId);
@@ -231,7 +242,7 @@ export async function layerVia(cut: boolean) {
 }
 
 /** Replace a layer's content with pixels, keeping its name, opacity, blending and (optionally) its mask. */
-function replaceWithPixels(s: ReturnType<typeof seqNow>, old: Clip, raster: RasterRef, keepMask: boolean): string {
+export function replaceWithPixels(s: ReturnType<typeof seqNow>, old: Clip, raster: RasterRef, keepMask: boolean): string {
   const c = createRasterClip(old.trackId, 0, LAYER_DURATION, raster, old.name);
   c.video!.opacity = structuredClone({ value: old.video?.opacity.value ?? 100 });
   c.video!.blendMode = old.video?.blendMode ?? 'normal';

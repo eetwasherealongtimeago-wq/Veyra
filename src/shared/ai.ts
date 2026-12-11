@@ -37,7 +37,7 @@ const META: Record<AiModelId, Omit<AiModel, 'id' | 'repo' | 'revision' | 'files'
   'whisper-turbo': { name: 'Whisper large v3 turbo', summary: 'The most accurate transcription. Needs a GPU to be practical.', features: ['transcribe'], tier: 'heavy', license: 'MIT' },
   slimsam: { name: 'SlimSAM', summary: 'Click on an object to select or mask it.', features: ['select-object'], tier: 'light', license: 'Apache-2.0' },
   modnet: { name: 'MODNet', summary: 'Separates people from the background. Small and quick enough for whole video clips: Subject mask uses it for people.', features: ['select-subject'], tier: 'light', license: 'Apache-2.0' },
-  'birefnet-lite': { name: 'BiRefNet lite', summary: 'Finds the main subject of any picture, with fine edges such as hair. Best for photos.', features: ['select-subject'], tier: 'standard', license: 'MIT' },
+  'birefnet-lite': { name: 'BiRefNet lite', summary: 'Finds the main subject of any picture, with fine edges such as hair. Needs a GPU: on the CPU it doesn’t fit in memory.', features: ['select-subject'], tier: 'heavy', license: 'MIT' },
   migan: { name: 'MI-GAN', summary: 'Removes objects and fills the gap with matching surroundings. Fast.', features: ['remove-object'], tier: 'light', license: 'MIT' },
   lama: { name: 'LaMa', summary: 'Removes larger objects with more convincing fills than MI-GAN. Slower.', features: ['remove-object'], tier: 'standard', license: 'Apache-2.0' },
   'realesrgan-x4': { name: 'Real-ESRGAN general', summary: 'Enlarges pictures and frames up to 4× while restoring detail and removing compression noise.', features: ['upscale'], tier: 'light', license: 'BSD-3-Clause' },

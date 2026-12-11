@@ -47,6 +47,23 @@ Sources:
    in place) instead of nested documents that may not write back.
 6. **One export dialog** for PNG, JPEG and WebP with size and quality, instead of Photoshop's
    split between Export As, Save for Web (Legacy) and Save a Copy.
+7. **AI runs on the computer, with models downloaded once and shared with video.** Photoshop's
+   Generative Fill and Remove tool, Lightroom's Select Subject and Lens Blur, and Affinity's
+   machine-learning selections either need Adobe's servers and credits or ship inside a large
+   install. Veyra's photo tools use the same pinned Hugging Face models as the video side
+   (SlimSAM for object select, MODNet and BiRefNet for subjects, MI-GAN and LaMa for removal,
+   Real-ESRGAN for upscaling and clean-up, Depth Anything V2 for lens blur), loaded only while
+   used. BiRefNet needs a GPU (its fixed 1024 input runs out of the 4 GB wasm memory on the CPU),
+   so Select subject picks MODNet there.
+8. **Results land on new pixel layers or masks**, never over the original: Remove fills on a
+   "Remove" layer (or the selected pixel layer), Remove background sets a layer mask, lens blur
+   and clean-up add a layer. Each is one undo step.
+9. **Camera raw through LibRaw** (WebAssembly, LGPL/CDDL, in its own worker): real demosaicing,
+   camera, automatic or Kelvin white balance from the camera matrix, exposure, highlight
+   recovery and noise reduction, developed in 16 bits and converted to sRGB exactly. The wasm
+   build ignores LibRaw's gamma setting, so its BT.709 curve is undone with a lookup table, and
+   highlight recovery's extra headroom is compensated with `bright` so switching Clip and Blend
+   keeps the exposure. A synthetic DNG with known colours checks this end to end.
 
 ## Order of work
 
@@ -57,4 +74,7 @@ Sources:
 2. Pixel layers: brush, eraser, and masks painted on any layer.
 3. Selections (rectangle, ellipse, lasso, by color) feeding masks and the qualifier.
 4. Healing and clone, crop to selection, canvas size with anchor.
-5. RAW import, layered TIFF and PSD import, 16-bit PNG and TIFF export.
+5. RAW import (done), layered TIFF and PSD import, 16-bit PNG and TIFF export.
+6. AI tools (done): select subject, object select with a hover preview, remove (brush and
+   selection), remove background, upscale 2× and 4×, clean up, lens blur from depth, and a
+   contextual task bar under the canvas that offers them.

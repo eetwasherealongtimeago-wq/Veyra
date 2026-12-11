@@ -4,8 +4,12 @@ import { actSeq, store } from '../state/project';
 import { editor, toast, useEditor } from '../state/editor';
 import { baseName, IMAGE_EXT, importMedia } from './media';
 import * as rasters from '../photo/raster';
+import { isRaw, RAW_EXT } from '../photo/raw';
 
-export const IMAGE_FILTERS = [{ name: 'Images', extensions: IMAGE_EXT }];
+export const IMAGE_FILTERS = [
+  { name: 'Images and camera raw', extensions: [...IMAGE_EXT, ...RAW_EXT] },
+  { name: 'Camera raw', extensions: RAW_EXT },
+];
 
 export function selectedLayer(): Layer | null {
   const seq = canvas(store.state);
@@ -74,6 +78,14 @@ export const addAdjustmentLayer = () => add('Add adjustment layer', { kind: 'adj
 export async function addImageLayers(paths?: string[]): Promise<void> {
   if (!paths) paths = await window.veyra.dialog.openFiles({ title: 'Add image', filters: IMAGE_FILTERS, multi: true });
   if (!paths.length) return;
+  // Camera raw files are developed first, one at a time.
+  const raws = paths.filter(isRaw);
+  if (raws.length) {
+    useEditor.setState({ dialog: { kind: 'raw', path: raws[0], mode: 'layer' } });
+    if (raws.length > 1) toast(`Raw files are developed one at a time. Add ${baseName(raws[1])}${raws.length > 2 ? ` and ${raws.length - 2} more` : ''} after this one.`, 'info');
+    paths = paths.filter((p) => !isRaw(p));
+    if (!paths.length) return;
+  }
   await importMedia(paths);
   const seq = canvas(store.state);
   if (!seq) return;

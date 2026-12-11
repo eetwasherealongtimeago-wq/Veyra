@@ -11,6 +11,7 @@ export type PhotoTool =
   | 'lasso'
   | 'polygon'
   | 'wand'
+  | 'object'
   | 'brush'
   | 'eraser'
   | 'fill'
@@ -18,6 +19,7 @@ export type PhotoTool =
   | 'eyedropper'
   | 'clone'
   | 'heal'
+  | 'remove'
   | 'crop'
   | 'text'
   | 'hand'
@@ -69,6 +71,21 @@ export interface ToolOptions {
   sampleSize: 1 | 3 | 5 | 11;
   cropRatio: string;
   cropDelete: boolean;
+  /** Object select: outline the object under the pointer before clicking. */
+  objectHover: boolean;
+  /**
+   * Select subject and Remove background: any subject in detail (BiRefNet, needs a GPU), people
+   * (MODNet, small and quick), or automatic: BiRefNet with a GPU, MODNet without.
+   */
+  subjectModel: 'auto' | 'birefnet-lite' | 'modnet';
+  /** Remove tool: brush diameter in canvas pixels. */
+  removeSize: number;
+  /** Remove tool and Remove selected area: MI-GAN (fast) or LaMa (larger areas, slower). */
+  removeModel: 'migan' | 'lama';
+  /** Remove: fill from every visible layer, not only the current one. */
+  removeSampleAll: boolean;
+  /** The bar of next steps under the canvas. */
+  taskBar: boolean;
 }
 
 export const DEFAULT_BRUSH: BrushOptions = { size: 40, hardness: 70, opacity: 100, flow: 100, spacing: 12, pressureSize: true };
@@ -95,6 +112,12 @@ const DEFAULT_OPTIONS: ToolOptions = {
   sampleSize: 1,
   cropRatio: 'free',
   cropDelete: true,
+  objectHover: true,
+  subjectModel: 'auto',
+  removeSize: 60,
+  removeModel: 'migan',
+  removeSampleAll: true,
+  taskBar: true,
 };
 
 export interface CanvasView {
@@ -123,6 +146,8 @@ interface PhotoState {
   selectionVersion: number;
   /** Pixels per screen pixel at the current zoom, reported by the canvas. */
   scale: number;
+  /** What an AI tool is doing right now ("Analyzing the picture"), for the options bar. */
+  aiHint: string | null;
 }
 
 const STORE_KEY = 'veyra.photo.tools';
@@ -153,6 +178,7 @@ export const usePhoto = create<PhotoState>()(() => ({
   cursor: null,
   selectionVersion: 0,
   scale: 1,
+  aiHint: null,
 }));
 
 export const photoState = () => usePhoto.getState();
@@ -182,10 +208,12 @@ export function setBrush(tool: BrushTool, patch: Partial<BrushOptions>) {
 /** Brush size steps for [ and ]: finer when small. */
 export function stepBrushSize(dir: 1 | -1) {
   const t = photoState().tool;
-  if (!isBrushTool(t)) return;
-  const s = photoState().options[t].size;
+  if (!isBrushTool(t) && t !== 'remove') return;
+  const s = t === 'remove' ? photoState().options.removeSize : photoState().options[t].size;
   const step = s < 10 ? 1 : s < 50 ? 5 : s < 100 ? 10 : s < 300 ? 25 : 50;
-  setBrush(t, { size: Math.max(1, Math.min(2500, s + dir * step)) });
+  const size = Math.max(1, Math.min(2500, s + dir * step));
+  if (t === 'remove') setOptions({ removeSize: size });
+  else setBrush(t, { size });
 }
 
 export function stepHardness(dir: 1 | -1) {

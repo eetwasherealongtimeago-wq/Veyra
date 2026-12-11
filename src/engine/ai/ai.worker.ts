@@ -79,6 +79,8 @@ function hfModel(id: AiModelId, kind: 'auto' | 'sam' = 'auto') {
   const repo = aiModel(id).repo;
   return once(`hf:${id}`, async () => {
     const opts = { device: tdevice(), dtype: dtypeOf(id) } as Record<string, unknown>;
+    // WebAssembly has 4 GB at most: without the arena and planned buffers, large models fit.
+    if (device === 'wasm') opts.session_options = { enableCpuMemArena: false, enableMemPattern: false };
     const model = (await (kind === 'sam' ? SamModel : AutoModel).from_pretrained(repo, opts as never)) as PreTrainedModel;
     const processor = (await AutoProcessor.from_pretrained(repo)) as Processor;
     return { model, processor };
@@ -115,6 +117,7 @@ async function tensorToMask(t: Tensor, width: number, height: number, sigmoid: b
 }
 
 // ---- tasks ------------------------------------------------------------------------------
+
 
 async function segment(job: Extract<AiTask, { task: 'segment' }>): Promise<Mask> {
   const { model, processor } = await hfModel(job.model);
@@ -276,18 +279,36 @@ async function inpaint(job: Extract<AiTask, { task: 'inpaint' }>, progress: (p: 
   return { data: out, width: W, height: H };
 }
 
+/**
+ * Real-ESRGAN in 128-pixel tiles. The model always enlarges 4×; for 2× (and 1×, which cleans up
+ * noise and compression without changing the size) each tile is averaged down as it comes out, so
+ * the 4× picture never has to fit in memory. Alpha is resampled bilinearly from the source.
+ */
 async function upscale(job: Extract<AiTask, { task: 'upscale' }>, progress: (p: number) => void): Promise<Img> {
   const s = await rawSession('realesrgan-x4', 'onnx/model.onnx', 'onnx/model.data');
   const { width: W, height: H, data } = job.image;
+  const S = job.scale;
+  const F = 4 / S; // model pixels per output pixel
   const T = 128; // the model's fixed tile
   const PAD = 8; // overlap on each side, cropped from the result
   const STEP = T - 2 * PAD;
-  const OW = W * 4;
-  const OH = H * 4;
+  const OW = W * S;
+  const OH = H * S;
   const out = new Uint8ClampedArray(OW * OH * 4);
   const tile = new Float32Array(3 * T * T);
   const cols = Math.ceil(W / STEP);
   const rows = Math.ceil(H / STEP);
+  const R = T * 4;
+  const alphaAt = (fx: number, fy: number) => {
+    const x0 = Math.min(W - 1, Math.max(0, Math.floor(fx)));
+    const y0 = Math.min(H - 1, Math.max(0, Math.floor(fy)));
+    const x1 = Math.min(W - 1, x0 + 1);
+    const y1 = Math.min(H - 1, y0 + 1);
+    const ax = Math.min(1, Math.max(0, fx - x0));
+    const ay = Math.min(1, Math.max(0, fy - y0));
+    const a = (x: number, y: number) => data[(y * W + x) * 4 + 3];
+    return (a(x0, y0) * (1 - ax) + a(x1, y0) * ax) * (1 - ay) + (a(x0, y1) * (1 - ax) + a(x1, y1) * ax) * ay;
+  };
   for (let ty = 0; ty < rows; ty++)
     for (let tx = 0; tx < cols; tx++) {
       const ox = tx * STEP - PAD;
@@ -302,32 +323,39 @@ async function upscale(job: Extract<AiTask, { task: 'upscale' }>, progress: (p: 
           tile[2 * T * T + y * T + x] = data[k + 2] / 255;
         }
       const r = (await s.run({ image: new ort.Tensor('float32', tile, [1, 3, T, T]) })).upscaled_image.data as Float32Array;
-      const R = T * 4;
-      for (let y = PAD * 4; y < (T - PAD) * 4; y++) {
-        const gy = (oy + PAD) * 4 + (y - PAD * 4);
+      // The tile's core (without the overlap), in output pixels.
+      const gx0 = (ox + PAD) * S;
+      const gy0 = (oy + PAD) * S;
+      const n = STEP * S;
+      for (let y = 0; y < n; y++) {
+        const gy = gy0 + y;
         if (gy >= OH) break;
-        for (let x = PAD * 4; x < (T - PAD) * 4; x++) {
-          const gx = (ox + PAD) * 4 + (x - PAD * 4);
+        for (let x = 0; x < n; x++) {
+          const gx = gx0 + x;
           if (gx >= OW) break;
+          let rr = 0;
+          let gg = 0;
+          let bb = 0;
+          const my = PAD * 4 + y * F;
+          const mx = PAD * 4 + x * F;
+          for (let j = 0; j < F; j++)
+            for (let i = 0; i < F; i++) {
+              const q = (my + j) * R + mx + i;
+              rr += r[q];
+              gg += r[R * R + q];
+              bb += r[2 * R * R + q];
+            }
           const o = (gy * OW + gx) * 4;
-          out[o] = r[y * R + x] * 255;
-          out[o + 1] = r[R * R + y * R + x] * 255;
-          out[o + 2] = r[2 * R * R + y * R + x] * 255;
-          // alpha: nearest from the source (sharp edges are restored by the colour channels)
-          out[o + 3] = data[(Math.min(H - 1, gy >> 2) * W + Math.min(W - 1, gx >> 2)) * 4 + 3];
+          const k = 255 / (F * F);
+          out[o] = rr * k;
+          out[o + 1] = gg * k;
+          out[o + 2] = bb * k;
+          out[o + 3] = alphaAt((gx + 0.5) / S - 0.5, (gy + 0.5) / S - 0.5);
         }
       }
       progress((ty * cols + tx + 1) / (rows * cols));
     }
-  if (job.scale === 4) return { data: out, width: OW, height: OH };
-  // 2×: downsample the 4× result, which keeps the restored detail.
-  const c = new OffscreenCanvas(OW, OH);
-  c.getContext('2d')!.putImageData(new ImageData(out, OW, OH), 0, 0);
-  const d = new OffscreenCanvas(W * 2, H * 2);
-  const g = d.getContext('2d')!;
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(c, 0, 0, W * 2, H * 2);
-  return { data: g.getImageData(0, 0, W * 2, H * 2).data, width: W * 2, height: H * 2 };
+  return { data: out, width: OW, height: OH };
 }
 
 async function depth(job: Extract<AiTask, { task: 'depth' }>): Promise<Mask> {

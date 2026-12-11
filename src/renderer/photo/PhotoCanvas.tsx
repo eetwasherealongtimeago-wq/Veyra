@@ -18,6 +18,8 @@ import { gradient, paintBucket, rasterizeSelected } from './ops';
 import { cropTo } from './image';
 import { setStageSize, zoomStep, zoomFit, zoomActual } from './view';
 import { addTextLayer } from '../services/photo';
+import { clearObjectPreview, hoverObject, objectEmbedding, objectPreview, onObjectPreview, removeStroke, selectObject } from './ai';
+import { TaskBar } from './TaskBar';
 
 type Pt = { x: number; y: number };
 
@@ -29,7 +31,9 @@ type Drag =
   | { kind: 'move'; start: Pt; clipId: string; t0: Pt; m0: Pt | null; gesture: string | null }
   | { kind: 'gradient'; a: Pt; b: Pt }
   | { kind: 'eyedrop' }
-  | { kind: 'crop'; mode: CropHit; start: Pt; r0: IRect };
+  | { kind: 'crop'; mode: CropHit; start: Pt; r0: IRect }
+  | { kind: 'objbox'; a: Pt; b: Pt; op: SelectOp; sa: Pt; sb: Pt }
+  | { kind: 'remove'; pts: Pt[]; size: number };
 
 type CropHit = 'new' | 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
@@ -88,6 +92,7 @@ const CURSORS: Partial<Record<PhotoTool, string>> = {
   lasso: 'crosshair',
   polygon: 'crosshair',
   wand: 'crosshair',
+  object: 'crosshair',
   fill: 'crosshair',
   gradient: 'crosshair',
   eyedropper: 'crosshair',
@@ -123,6 +128,8 @@ export function PhotoCanvas() {
   const hover = useRef<Pt | null>(null);
   const ants = useRef(0);
   const raf = useRef(0);
+  /** Remove strokes waiting for the AI fill, still shown where they were painted. */
+  const removing = useRef<{ pts: Pt[]; size: number }[]>([]);
 
   const m: Mapping = mapping(view, size.w, size.h, W, H);
   const mRef = useRef(m);
@@ -145,10 +152,19 @@ export function PhotoCanvas() {
   }, [projectId]);
   // The crop box starts as the whole canvas.
   useEffect(() => setCrop(tool === 'crop' ? { x: 0, y: 0, w: W, h: H } : null), [tool, W, H]);
+  // Object select analyzes the picture as soon as it's chosen (when its model is already here).
+  useEffect(() => {
+    if (tool === 'object') void objectEmbedding(false).catch(() => undefined);
+    else clearObjectPreview();
+  }, [tool]);
 
   // ─── overlay ─────────────────────────────────────────────────────────────
+  // Listeners registered once (clone source, object preview) hold the first requestDraw, so it
+  // draws through a ref to the latest render's draw (its size and canvas are current).
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
   const requestDraw = () => {
-    if (!raf.current) raf.current = requestAnimationFrame(draw);
+    if (!raf.current) raf.current = requestAnimationFrame(() => drawRef.current());
   };
   const cropRef = useRef(crop);
   cropRef.current = crop;
@@ -183,9 +199,37 @@ export function PhotoCanvas() {
       g.stroke(q);
       g.setLineDash([]);
     };
+    const d = drag.current;
+    const pv = objectPreview();
+    if (pv && toolRef.current === 'object' && !d) {
+      g.imageSmoothingEnabled = true;
+      g.drawImage(pv.image, mm.x0, mm.y0, W * mm.z, H * mm.z);
+    }
     const sel = selection.outline();
     if (sel) antsPath(sel);
-    const d = drag.current;
+    if (d?.kind === 'objbox') {
+      const p = new Path2D();
+      p.rect(Math.min(d.a.x, d.b.x), Math.min(d.a.y, d.b.y), Math.abs(d.b.x - d.a.x), Math.abs(d.b.y - d.a.y));
+      antsPath(p);
+    }
+    const strokes = [...removing.current, ...(d?.kind === 'remove' ? [d] : [])];
+    for (const st of strokes) {
+      g.save();
+      g.setTransform(toDev);
+      g.strokeStyle = g.fillStyle = 'rgba(242,85,142,0.5)';
+      g.lineWidth = st.size;
+      g.lineCap = g.lineJoin = 'round';
+      g.beginPath();
+      if (st.pts.length === 1) {
+        g.arc(st.pts[0].x, st.pts[0].y, st.size / 2, 0, Math.PI * 2);
+        g.fill();
+      } else {
+        g.moveTo(st.pts[0].x, st.pts[0].y);
+        for (const q of st.pts) g.lineTo(q.x, q.y);
+        g.stroke();
+      }
+      g.restore();
+    }
     if (d?.kind === 'marquee') {
       const r = marqueeRect(d);
       const p = new Path2D();
@@ -295,9 +339,9 @@ export function PhotoCanvas() {
         g.stroke();
       }
     }
-    if (h && isBrushTool(t) && !(alt && (t === 'brush' || t === 'eraser'))) {
+    if (h && (t === 'remove' || (isBrushTool(t) && !(alt && (t === 'brush' || t === 'eraser'))))) {
       const q = toDev.transformPoint(h);
-      const r = (photoState().options[t].size / 2) * mm.z;
+      const r = ((t === 'remove' ? photoState().options.removeSize : photoState().options[t as 'brush'].size) / 2) * mm.z;
       if (r >= 3 * dpr) {
         g.lineWidth = dpr;
         g.strokeStyle = 'rgba(0,0,0,0.75)';
@@ -324,7 +368,11 @@ export function PhotoCanvas() {
   useEffect(requestDraw);
   useEffect(() => {
     const off = onCloneSource(requestDraw);
-    return () => void off();
+    const off2 = onObjectPreview(requestDraw);
+    return () => {
+      off();
+      off2();
+    };
   }, []);
   // Marching ants.
   useEffect(() => {
@@ -591,6 +639,20 @@ export function PhotoCanvas() {
       void magicWand(p, op);
       return;
     }
+    if (t === 'object') {
+      capture();
+      const sp = stagePt(e);
+      drag.current = { kind: 'objbox', a: p, b: p, op: opFrom(e).op, sa: sp, sb: sp };
+      setDragging('objbox');
+      clearObjectPreview();
+      return;
+    }
+    if (t === 'remove') {
+      capture();
+      drag.current = { kind: 'remove', pts: [p], size: photoState().options.removeSize };
+      setDragging('remove');
+      return;
+    }
     if (t === 'fill') {
       void paintBucket(p).catch((err) => toast((err as Error).message, 'error'));
       return;
@@ -711,7 +773,14 @@ export function PhotoCanvas() {
             }
           });
       } else if (d.kind === 'crop') setCrop(cropDrag(d, p, e.shiftKey));
-    }
+      else if (d.kind === 'objbox') {
+        d.b = p;
+        d.sb = stagePt(e);
+      } else if (d.kind === 'remove') {
+        const last = d.pts[d.pts.length - 1];
+        if (Math.hypot(p.x - last.x, p.y - last.y) >= Math.max(1, d.size / 8)) d.pts.push(p);
+      }
+    } else if (effTool === 'object') hoverObject(inside ? p : null);
     requestDraw();
   }
 
@@ -783,6 +852,20 @@ export function PhotoCanvas() {
       if (Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) >= 1) gradient(d.a, d.b);
     } else if (d.kind === 'move') {
       if (d.gesture) store.endGesture();
+    } else if (d.kind === 'objbox') {
+      // A click picks the object under it; a drag picks the object inside the box.
+      const box: [number, number, number, number] = [Math.min(d.a.x, d.b.x), Math.min(d.a.y, d.b.y), Math.max(d.a.x, d.b.x), Math.max(d.a.y, d.b.y)];
+      const click = Math.hypot(d.sb.x - d.sa.x, d.sb.y - d.sa.y) < 4;
+      void selectObject(click ? d.a : null, click ? null : box, d.op).catch((err) => toast((err as Error).message, 'error'));
+    } else if (d.kind === 'remove') {
+      const st = { pts: d.pts, size: d.size };
+      removing.current.push(st);
+      void removeStroke(st.pts, st.size)
+        .catch((err) => toast((err as Error).message, 'error'))
+        .finally(() => {
+          removing.current = removing.current.filter((x) => x !== st);
+          requestDraw();
+        });
     } else if (d.kind === 'crop') {
       // A tiny drag outside the box resets it to the whole canvas.
       const r = cropRef.current;
@@ -807,7 +890,7 @@ export function PhotoCanvas() {
     }
   }
 
-  const brushCursor = isBrushTool(effTool) && !(alt && (effTool === 'brush' || effTool === 'eraser'));
+  const brushCursor = effTool === 'remove' || (isBrushTool(effTool) && !(alt && (effTool === 'brush' || effTool === 'eraser')));
   const cursor = dragging === 'pan' ? 'grabbing' : effTool === 'zoom' && alt ? 'zoom-out' : brushCursor ? 'none' : alt && (effTool === 'brush' || effTool === 'eraser') ? 'crosshair' : (CURSORS[effTool] ?? 'default');
   void selVersion;
   void options;
@@ -826,6 +909,7 @@ export function PhotoCanvas() {
         onPointerLeave={() => {
           hover.current = null;
           usePhoto.setState({ cursor: null });
+          clearObjectPreview();
           requestDraw();
         }}
         onWheel={onWheel}
@@ -839,6 +923,7 @@ export function PhotoCanvas() {
         <canvas ref={overlay} className="pc-overlay" style={{ width: size.w, height: size.h }} />
         {effTool === 'move' && !dragging && <TransformOverlay rect={frame} />}
       </div>
+      <TaskBar hidden={!!dragging} />
     </div>
   );
 }

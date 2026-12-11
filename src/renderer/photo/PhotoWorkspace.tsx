@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { canvas, layerOfClip } from '@core/photo';
 import { store, useProject } from '../state/project';
 import { useEditor } from '../state/editor';
-import { keysFor } from '../services/commands';
+import { keysFor, runCommand } from '../services/commands';
 import { Button, Checkbox, ColorField, IconButton, NumberField, Segmented, Select, Split, cx, showMenu } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Inspector } from '../panels/Inspector';
@@ -58,11 +58,11 @@ const RAIL: (ToolInfo[] | null)[] = [
   [T('move', 'Move', 'move', 'ptool.move')],
   [T('marquee', 'Rectangle select', 'marquee', 'ptool.marquee'), T('ellipse', 'Ellipse select', 'ellipseSel', 'ptool.marquee')],
   [T('lasso', 'Lasso', 'lasso', 'ptool.lasso'), T('polygon', 'Polygon lasso', 'polygonSel', 'ptool.lasso')],
-  [T('wand', 'Magic wand', 'wand', 'ptool.wand')],
+  [T('wand', 'Magic wand', 'wand', 'ptool.wand'), T('object', 'Object select', 'objectSel', 'ptool.wand')],
   [T('crop', 'Crop', 'crop', 'ptool.crop')],
   [T('eyedropper', 'Eyedropper', 'eyedropper', 'ptool.eyedropper')],
   null,
-  [T('heal', 'Healing brush', 'heal', 'ptool.heal')],
+  [T('heal', 'Healing brush', 'heal', 'ptool.heal'), T('remove', 'Remove tool', 'removeTool', 'ptool.heal')],
   [T('clone', 'Clone stamp', 'stamp', 'ptool.clone')],
   [T('brush', 'Brush', 'brush', 'ptool.brush')],
   [T('eraser', 'Eraser', 'eraser', 'ptool.eraser')],
@@ -200,6 +200,10 @@ function ToolOptions({ tool }: { tool: PhotoTool }) {
           {tool === 'polygon' && <span className="popts-hint">Click to add corners, double-click or Enter to close</span>}
         </>
       );
+    case 'object':
+      return <ObjectOpts />;
+    case 'remove':
+      return <RemoveOpts />;
     case 'fill':
       return (
         <>
@@ -276,6 +280,57 @@ function ToolOptions({ tool }: { tool: PhotoTool }) {
       return <ZoomOpts />;
   }
   return null;
+}
+
+function ObjectOpts() {
+  const o = usePhoto((s) => s.options);
+  const hint = usePhoto((s) => s.aiHint);
+  return (
+    <>
+      <SelectOpSwitch />
+      <Opt label="Feather">
+        <NumberField value={o.feather} min={0} max={500} unit=" px" width={64} onChange={(v) => setOptions({ feather: v })} />
+      </Opt>
+      <Checkbox label="Show objects under the pointer" checked={o.objectHover} onChange={(v) => setOptions({ objectHover: v })} />
+      <Button small variant="ghost" icon="sparkle" onClick={() => void runCommand('select.subject')}>
+        Select subject
+      </Button>
+      <Select
+        value={o.subjectModel}
+        title="What Select subject and Remove background look for"
+        options={[
+          { value: 'auto', label: 'Automatic' },
+          { value: 'birefnet-lite', label: 'Any subject, needs a GPU' },
+          { value: 'modnet', label: 'People, quick' },
+        ]}
+        onChange={(v) => setOptions({ subjectModel: v })}
+      />
+      <span className="popts-hint">{hint ? `${hint}…` : 'Click an object, or drag a box around it. Shift adds, Alt subtracts'}</span>
+    </>
+  );
+}
+
+function RemoveOpts() {
+  const o = usePhoto((s) => s.options);
+  return (
+    <>
+      <Opt label="Size">
+        <NumberField value={o.removeSize} min={1} max={2500} unit=" px" width={70} onChange={(v) => setOptions({ removeSize: Math.round(v) })} />
+      </Opt>
+      <Opt label="Fill">
+        <Segmented
+          value={o.removeModel}
+          options={[
+            { value: 'migan', label: 'Fast', tip: 'MI-GAN: quick, best for small things' },
+            { value: 'lama', label: 'Detailed', tip: 'LaMa: better for larger areas, slower' },
+          ]}
+          onChange={(v) => setOptions({ removeModel: v })}
+        />
+      </Opt>
+      <Checkbox label="All layers" checked={o.removeSampleAll} onChange={(v) => setOptions({ removeSampleAll: v })} />
+      <span className="popts-hint">Paint over what to remove. It goes on a new layer unless a pixel layer is selected</span>
+    </>
+  );
 }
 
 function ZoomOpts() {

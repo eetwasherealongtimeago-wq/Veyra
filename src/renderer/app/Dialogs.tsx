@@ -1,5 +1,5 @@
 /** Modal dialogs: recovery, sequence settings, relink, version history, settings, share, about. */
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { SequenceSettings } from '@core/model';
 import { RATES, rateLabel, type Rational } from '@core/time';
 import { defaultSequenceSettings } from '@core/factory';
@@ -21,6 +21,10 @@ import { ProjectList, useRecentProjects, useSyncedProjects, ago, type ProjectRow
 import { CanvasDialog, ExportImageDialog, ImageSizeDialog, SelectModifyDialog } from './PhotoDialogs';
 import { AiTab } from './AiSettings';
 import logo from '../assets/logo.svg';
+
+const UpscaleDialog = lazy(() => import('../photo/AiDialogs').then((m) => ({ default: m.UpscaleDialog })));
+const RawDialog = lazy(() => import('../photo/RawDialog').then((m) => ({ default: m.RawDialog })));
+const LensBlurDialog = lazy(() => import('../photo/AiDialogs').then((m) => ({ default: m.LensBlurDialog })));
 
 export function Dialogs() {
   const d = useEditor((s) => s.dialog);
@@ -57,6 +61,24 @@ export function Dialogs() {
       return <ImageSizeDialog close={close} />;
     case 'selectModify':
       return <SelectModifyDialog op={d.op} close={close} />;
+    case 'aiUpscale':
+      return (
+        <Suspense fallback={null}>
+          <UpscaleDialog close={close} />
+        </Suspense>
+      );
+    case 'raw':
+      return (
+        <Suspense fallback={null}>
+          <RawDialog path={d.path} mode={d.mode} close={close} />
+        </Suspense>
+      );
+    case 'lensBlur':
+      return (
+        <Suspense fallback={null}>
+          <LensBlurDialog close={close} />
+        </Suspense>
+      );
     case 'export':
       return null;
   }

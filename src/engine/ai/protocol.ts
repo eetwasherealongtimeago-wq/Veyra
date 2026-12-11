@@ -24,7 +24,8 @@ export type AiTask =
   | { task: 'samEmbed'; key: string; image: Img }
   | { task: 'samMask'; key: string; points: { x: number; y: number; positive: boolean }[]; box?: [number, number, number, number] }
   | { task: 'inpaint'; model: 'migan' | 'lama'; image: Img; mask: Mask }
-  | { task: 'upscale'; image: Img; scale: 2 | 4 }
+  /** scale 1 restores detail at the same size (noise and compression clean-up). */
+  | { task: 'upscale'; image: Img; scale: 1 | 2 | 4 }
   | { task: 'depth'; image: Img }
   | { task: 'transcribe'; model: 'whisper-base' | 'whisper-small' | 'whisper-turbo'; audio: Float32Array; language?: string }
   /** Subject masks for frames first..first+count of a video file (frame numbers at fps), as a mask file. */

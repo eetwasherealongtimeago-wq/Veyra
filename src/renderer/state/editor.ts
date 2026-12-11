@@ -48,6 +48,9 @@ export type Dialog =
   | { kind: 'exportImage' }
   | { kind: 'imageSize' }
   | { kind: 'selectModify'; op: 'expand' | 'contract' | 'feather' | 'border' }
+  | { kind: 'aiUpscale' }
+  | { kind: 'raw'; path: string; mode: 'new' | 'layer' }
+  | { kind: 'lensBlur' }
   | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }

@@ -37,7 +37,9 @@ export function onAiStatus(cb: (s: AiStatus) => void): () => void {
  * Make sure the models exist, asking once before any download. Returns false when the user
  * declines or a download fails (with a toast explaining why).
  */
-export async function ensureModels(ids: AiModelId[], purpose: string): Promise<boolean> {
+export async function ensureModels(ids: AiModelId[], purpose: string, cached = false): Promise<boolean> {
+  // Quick repeated jobs (a preview under the pointer) trust the last status instead of asking main.
+  if (cached && status?.runtime.installed && ids.every((id) => status!.models.find((m) => m.id === id)?.installed)) return true;
   const s = await aiStatus(true);
   const missing = ids.filter((id) => !s.models.find((m) => m.id === id)?.installed);
   const needRuntime = !s.runtime.installed;
@@ -145,11 +147,13 @@ export interface RunOptions {
   /** What the models are for, in the download question ("Remove object"). */
   purpose: string;
   onProgress?: (p: number, label?: string) => void;
+  /** Skip re-reading which models are installed when the last status says they all are. */
+  cachedStatus?: boolean;
 }
 
 /** Run an AI job. Rejects with a readable error; resolves null if the user declined a download or cancelled. */
 export async function runAi<T extends AiTask>(job: T, opts: RunOptions): Promise<AiResults[T['task']] | null> {
-  if (!(await ensureModels(modelsFor(job), opts.purpose))) return null;
+  if (!(await ensureModels(modelsFor(job), opts.purpose, opts.cachedStatus))) return null;
   if (!worker) startWorker();
   if (idleTimer) clearTimeout(idleTimer);
   await ready;
@@ -190,8 +194,34 @@ export async function runAi<T extends AiTask>(job: T, opts: RunOptions): Promise
       if (jobId) upsertJob({ id: jobId, state: 'cancelled' });
       return null;
     }
-    if (jobId) upsertJob({ id: jobId, state: 'error', detail: (e as Error).message });
-    throw e;
+    let err = e as Error;
+    if (/bad_alloc|out of memory|memory access out of bounds/i.test(err.message)) {
+      // The runtime can't recover its memory after this: start it afresh for the next job.
+      for (const q of pending.values()) q.reject(new Error('The AI worker restarted'));
+      pending.clear();
+      stopWorker();
+      err = new Error(`${opts.purpose} ran out of memory on this computer. Close other apps or try a smaller picture, then try again`);
+    }
+    if (jobId) upsertJob({ id: jobId, state: 'error', detail: err.message });
+    throw err;
+  }
+}
+
+/**
+ * Whether AI runs on a real GPU here (WebGPU on hardware, not a software adapter), without
+ * starting the worker when it hasn't run yet. Mirrors the worker's own choice.
+ */
+export async function aiHasGpu(): Promise<boolean> {
+  if (aiDevice) return aiDevice.device === 'webgpu';
+  if (settings().aiDevice === 'cpu' || !('gpu' in navigator)) return false;
+  try {
+    type Info = { vendor?: string; architecture?: string; description?: string; isFallbackAdapter?: boolean };
+    const gpu = (navigator as unknown as { gpu: { requestAdapter(o?: object): Promise<unknown> } }).gpu;
+    const a = (await gpu.requestAdapter({ powerPreference: 'high-performance' })) as { info?: Info; isFallbackAdapter?: boolean } | null;
+    const name = [a?.info?.vendor, a?.info?.architecture || a?.info?.description].filter(Boolean).join(' ');
+    return !!a && !(a.info?.isFallbackAdapter || a.isFallbackAdapter || /swiftshader|llvmpipe|software/i.test(name));
+  } catch {
+    return false;
   }
 }
 

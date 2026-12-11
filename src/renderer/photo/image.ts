@@ -12,6 +12,7 @@ import * as rasters from './raster';
 import * as selection from './selection';
 import { isPlain, layerMatrix, type IRect } from './geometry';
 import { compositePixels } from './render';
+import { replaceWithPixels } from './ops';
 
 const seqNow = () => canvas(store.state)!;
 
@@ -215,14 +216,19 @@ export function flipCanvas(dir: 'h' | 'v') {
   if (selection.has()) selection.clear();
 }
 
-/** Resample the whole image to w × h pixels. */
-export function resizeImage(w: number, h: number) {
+/**
+ * Resample the whole image to w × h pixels. `pixels` gives finished pictures (canvas sized at the
+ * new size) for some layers, which then become pixel layers with them (AI upscaling). Returns the
+ * new ids of layers that were replaced.
+ */
+export function resizeImage(w: number, h: number, opts: { label?: string; pixels?: Map<string, RasterRef> } = {}): Map<string, string> {
   const seq = seqNow();
   const W = seq.settings.width;
   const H = seq.settings.height;
+  const replaced = new Map<string, string>();
   w = Math.round(Math.min(MAX_CANVAS, Math.max(1, w)));
   h = Math.round(Math.min(MAX_CANVAS, Math.max(1, h)));
-  if (w === W && h === H) return;
+  if (w === W && h === H) return replaced;
   const sx = w / W;
   const sy = h / H;
   const scaled = (ref: RasterRef) => {
@@ -230,13 +236,14 @@ export function resizeImage(w: number, h: number) {
     const nh = Math.max(1, Math.round(ref.height * sy));
     return redraw(ref, nw, nh, new DOMMatrix().scale(nw / ref.width, nh / ref.height));
   };
+  const given = opts.pixels ?? new Map<string, RasterRef>();
   const pixels = new Map<string, RasterRef>();
   const masks = new Map<string, RasterRef>();
   for (const c of Object.values(seq.clips)) {
-    if (c.type === 'raster' && c.raster && isPlain(c)) pixels.set(c.id, scaled(c.raster));
+    if (c.type === 'raster' && c.raster && isPlain(c) && !given.has(c.id)) pixels.set(c.id, scaled(c.raster));
     if (c.video?.mask) masks.set(c.id, scaled(c.video.mask.raster));
   }
-  actSeq('Image size', (s, p) => {
+  actSeq(opts.label ?? 'Image size', (s, p) => {
     pinFit(s, p.media);
     s.settings.width = w;
     s.settings.height = h;
@@ -257,7 +264,10 @@ export function resizeImage(w: number, h: number) {
         v.mask.y = (v.mask.y ?? 0) * sy;
         v.mask.feather *= Math.sqrt(sx * sy);
       }
+      const done = given.get(c.id);
+      if (done) replaced.set(c.id, replaceWithPixels(s, c, done, true));
     }
   });
   selection.ensureSize(w, h);
+  return replaced;
 }

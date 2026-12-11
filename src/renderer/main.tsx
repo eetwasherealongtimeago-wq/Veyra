@@ -14,7 +14,7 @@ async function boot() {
   const info = await window.veyra.app.info();
   if (info.smoke) {
     // Automated tests drive the app through this handle (only with --smoke).
-    const [{ store }, { useEditor }, { transports }, { viewerEngine }, ai, rasters, session, photo, media, { usePhoto }, selection, { defaultGradeNode }] = await Promise.all([
+    const [{ store }, { useEditor }, { transports }, { viewerEngine }, ai, rasters, session, photo, media, { usePhoto }, selection, { defaultGradeNode }, photoAi, raw] = await Promise.all([
       import('./state/project'),
       import('./state/editor'),
       import('./services/transport'),
@@ -27,8 +27,10 @@ async function boot() {
       import('./photo/state'),
       import('./photo/selection'),
       import('@core/factory'),
+      import('./photo/ai'),
+      import('./photo/raw'),
     ]);
-    Object.assign(window, { __veyra: { store, useEditor, transports, viewerEngine, ai, rasters, session, photo, media, usePhoto, selection, defaultGradeNode } });
+    Object.assign(window, { __veyra: { store, useEditor, transports, viewerEngine, ai, rasters, session, photo, media, usePhoto, selection, defaultGradeNode, photoAi, raw } });
   }
   await loadSettings();
   initSession();
