@@ -264,6 +264,50 @@ export async function importMedia(paths: string[], binId?: string): Promise<stri
 const inflight = new Map<string, Promise<void>>();
 
 /** Create optimized media for an item the GPU decoder can't play. */
+/**
+ * A still whose file changed on disk (a photo document saved again, an image edited elsewhere):
+ * read its size and fingerprint again and drop what was cached of the old picture, so viewers,
+ * thumbnails and exports show the new one. Returns whether anything changed.
+ */
+export async function refreshStill(mediaId: string): Promise<boolean> {
+  const m = store.state.media[mediaId];
+  if (!m || m.kind !== 'image') return false;
+  const st = await window.veyra.fs.stat(m.path);
+  if (!st || st.isDirectory) return false;
+  const [fp, info] = await Promise.all([window.veyra.fs.fingerprint(m.path), inspect(m.path).catch(() => null)]);
+  if (!info || info.kind !== 'image') return false;
+  const changed = fp !== m.fingerprint || st.size !== m.size || info.video?.width !== m.video?.width || info.video?.height !== m.video?.height;
+  // Only touched, not changed: nothing to save or redraw.
+  if (!changed) return false;
+  act(
+    'Refresh media',
+    (p) => {
+      const d = p.media[mediaId];
+      if (!d) return;
+      d.fingerprint = fp;
+      d.size = st.size;
+      d.mtimeMs = st.mtimeMs;
+      d.video = info.video;
+      d.decodable = info.decodable;
+      delete d.optimized;
+    },
+    { history: false },
+  );
+  const [{ forgetThumbs }, { viewerEngine }] = await Promise.all([import('../panels/timeline/cache'), import('../panels/Viewer')]);
+  forgetThumbs(m.path);
+  if (m.optimized) forgetThumbs(m.optimized.path);
+  for (const id of ['program', 'source'] as const) viewerEngine(id)?.resetMedia(m.path);
+  if (!info.decodable) void ensurePlayable(mediaId);
+  return true;
+}
+
+/** Refresh every still at `path` (see refreshStill). */
+export async function refreshStillsAt(path: string): Promise<number> {
+  let n = 0;
+  for (const m of Object.values(store.state.media)) if (m.path === path && (await refreshStill(m.id))) n++;
+  return n;
+}
+
 export function ensurePlayable(mediaId: string): Promise<void> {
   const cur = inflight.get(mediaId);
   if (cur) return cur;

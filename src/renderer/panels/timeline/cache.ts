@@ -97,6 +97,18 @@ async function loadImageThumb(path: string, key: string) {
   }
 }
 
+/** Drop every thumbnail of a file that changed on disk, so it's drawn again from the new one. */
+export function forgetThumbs(path: string) {
+  const prefix = `${path}@`;
+  for (const [k, bmp] of thumbs)
+    if (k.startsWith(prefix)) {
+      bmp.close();
+      thumbs.delete(k);
+    }
+  for (const k of [...pending]) if (k.startsWith(prefix)) pending.delete(k);
+  notify();
+}
+
 function put(key: string, bmp: ImageBitmap) {
   thumbs.set(key, bmp);
   pending.delete(key);

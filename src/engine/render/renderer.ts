@@ -344,8 +344,13 @@ export class Renderer {
     return st;
   }
 
+  /** The file a still is shown from: TIFF, PSD, HEIC and the like from the PNG they were converted to. */
+  private stillPath(m: MediaItem): string {
+    return !m.decodable && m.optimized ? m.optimized.path : m.path;
+  }
+
   private still(m: MediaItem): SourceTex | null {
-    const path = m.path;
+    const path = this.stillPath(m);
     const s = this.stills.get(path);
     if (s === 'loading' || s === 'error') return null;
     if (s) return s;
@@ -583,7 +588,7 @@ export class Renderer {
       if (m.kind === 'image') {
         const st = this.still(m);
         if (st) tgt = this.importTex(st, w, h);
-        else if (this.offline.has(m.path)) tgt = this.offlineSlate(w, h, m.name, scale);
+        else if (this.offline.has(this.stillPath(m))) tgt = this.offlineSlate(w, h, m.name, scale);
       } else if (m.kind === 'video') {
         if (this.offline.has(this.mediaPath(m))) tgt = this.offlineSlate(w, h, m.name, scale);
         else {
@@ -861,7 +866,7 @@ export class Renderer {
         if (m.kind === 'image') {
           const st = this.still(m);
           if (st) tgt = this.importTex(st, w, h);
-          else if (this.offline.has(m.path)) tgt = this.offlineSlate(w, h, m.name, scale);
+          else if (this.offline.has(this.stillPath(m))) tgt = this.offlineSlate(w, h, m.name, scale);
         } else if (this.offline.has(this.mediaPath(m))) tgt = this.offlineSlate(w, h, m.name, scale);
         else {
           const f = this.getReader(key, m)?.frameAt(this.compMediaTime(clip, node, t, m), this.playing) ?? null;
@@ -1554,7 +1559,7 @@ export class Renderer {
           const nm = node.type === 'media' && node.enabled ? project.media[String(node.params.media?.value ?? '')] : undefined;
           if (!nm) continue;
           if (nm.kind === 'image') {
-            while (!this.still(nm) && !this.offline.has(nm.path)) {
+            while (!this.still(nm) && !this.offline.has(this.stillPath(nm))) {
               if (performance.now() - started > timeoutMs) throw new Error(`Timed out loading ${nm.name}`);
               await sleep(5);
             }
@@ -1575,7 +1580,7 @@ export class Renderer {
         const m = project.media[c.mediaId];
         if (!m) continue;
         if (m.kind === 'image') {
-          while (!this.still(m) && !this.offline.has(m.path)) {
+          while (!this.still(m) && !this.offline.has(this.stillPath(m))) {
             if (performance.now() - started > timeoutMs) throw new Error(`Timed out loading ${m.name}`);
             await sleep(5);
           }

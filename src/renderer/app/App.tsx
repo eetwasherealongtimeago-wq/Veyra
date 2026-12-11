@@ -243,6 +243,7 @@ function TitleBar() {
       </div>
       {!home && (
         <>
+          {photo && <BackToVideo />}
           {photo && <PhotoWorkspaces />}
           {!photo && <nav className="tb-layouts" aria-label="Layouts">
             {LAYOUTS.map((l) => (
@@ -257,6 +258,18 @@ function TitleBar() {
       <IconButton icon="settings" tip="Settings" keys={keysFor('app.settings')[0]} onClick={() => useEditor.setState({ dialog: { kind: 'settings' } })} />
       {!isMac && <div className="tb-controls-space" />}
     </header>
+  );
+}
+
+/** A photo opened from a video project goes back to it, saved, with the photo in place. */
+function BackToVideo() {
+  const origin = useProject((p) => p.origin?.name ?? null);
+  if (!origin) return null;
+  return (
+    <button type="button" className="tb-back" data-tip={`Save the photo and go back to ${origin} with it\u0000${keysFor('photo.back')[0] ?? ''}`} onClick={() => runCommand('photo.back')}>
+      <Icon name="chevronLeft" size={14} />
+      Back to {origin}
+    </button>
   );
 }
 

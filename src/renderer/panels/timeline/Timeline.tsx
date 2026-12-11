@@ -9,7 +9,8 @@ import { editor, select, useEditor, type Tool } from '../../state/editor';
 import { program, source } from '../../services/transport';
 import * as E from '../../services/edit';
 import { importMedia } from '../../services/media';
-import { keysFor } from '../../services/commands';
+import { keysFor, runCommand } from '../../services/commands';
+import { editImageInPhoto } from '../../services/roundtrip';
 import { IconButton, Select, contextMenu, cx, Slider, type MenuItem } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { drawBase, drawOverlay, LABELS, type DrawState } from './draw';
@@ -710,6 +711,9 @@ function TimelineBody({ seq }: { seq: Sequence }) {
         { label: 'Show in source viewer', keys: k('mark.matchFrame'), disabled: !c.mediaId, run: () => { if (c.mediaId) { source.loadSource(store.state.media[c.mediaId], c.in); useEditor.setState({ activeViewer: 'source' }); } } },
         { label: 'Reveal in media', disabled: !c.mediaId, run: () => useEditor.setState({ mediaSelection: c.mediaId ? [c.mediaId] : [], focus: 'media' }) },
         { label: 'Show file', disabled: !c.mediaId, run: () => c.mediaId && window.veyra.app.showItemInFolder(store.state.media[c.mediaId].path) },
+        { separator: true },
+        { label: 'Edit frame in photo mode', run: () => runCommand('clip.frameToPhoto') },
+        ...(c.mediaId && store.state.media[c.mediaId]?.kind === 'image' ? [{ label: 'Edit image in photo mode', run: () => void editImageInPhoto(c.mediaId!) }] : []),
       ];
       contextMenu(e, items);
     } else if (hit.kind === 'transition') {

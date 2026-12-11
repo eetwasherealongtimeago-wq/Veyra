@@ -44,6 +44,12 @@
 .tb-layouts button:hover { color: var(--text); }
 .tb-layouts button.on { background: var(--active); color: var(--text); }
 .tb-controls-space { width: 138px; flex: none; }
+.tb-back {
+  display: flex; align-items: center; gap: 4px; height: 24px; max-width: 260px; margin-right: 8px; padding: 0 10px 0 6px;
+  border: 0; border-radius: var(--radius); background: #121212; color: var(--text); font: 500 var(--fs) var(--font);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tb-back:hover { background: var(--active); }
 
 /* ---------- workspace and panels ---------- */
 .workspace { flex: 1; min-height: 0; display: flex; padding: 2px; background: var(--gap); }

@@ -516,4 +516,21 @@ export interface Project {
   view: Record<string, unknown>;
   /** 'photo' for an image document (see photo.ts); absent for video projects. */
   mode?: 'video' | 'photo';
+  /** A photo opened from a video project, to go back to it with the edits (photo mode). */
+  origin?: PhotoOrigin;
+}
+
+/**
+ * Where a photo came from in a video project. Going back saves the photo, opens the project and
+ * places the photo at `at` on `sequenceId`, or, with `replaceMediaId`, switches the clips that
+ * use that image over to the edited photo.
+ */
+export interface PhotoOrigin {
+  /** The video project file. */
+  path: string;
+  /** Its name, for "Back to …". */
+  name: string;
+  sequenceId: string;
+  at: Time;
+  replaceMediaId?: string;
 }

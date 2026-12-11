@@ -64,6 +64,14 @@ Sources:
    build ignores LibRaw's gamma setting, so its BT.709 curve is undone with a lookup table, and
    highlight recovery's extra headroom is compensated with `bright` so switching Clip and Blend
    keeps the exposure. A synthetic DNG with known colours checks this end to end.
+10. **Video and photo hand work over through the `.veyraphoto` file, not an export.** Photoshop's
+   frame round trip from Premiere goes through Dynamic Link or an exported still; Resolve has
+   no way back at all. Here the photo document is itself the still a video project plays (its
+   tar starts with the composite PNG), so a frame or image opens in photo mode with a link back
+   (`Project.origin`), and Back saves the photo beside the project, reopens it and places or
+   swaps it in one undo step. Saving a photo the project already uses refreshes the still
+   in the engine and the thumbnail caches; a still changed while its project was closed is
+   picked up when the project opens.
 
 ## Order of work
 
@@ -78,3 +86,5 @@ Sources:
 6. AI tools (done): select subject, object select with a hover preview, remove (brush and
    selection), remove background, upscale 2× and 4×, clean up, lens blur from depth, and a
    contextual task bar under the canvas that offers them.
+7. Video and photo round trip (done): edit a frame or an image clip in photo mode and come
+   back with it placed.

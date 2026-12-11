@@ -95,6 +95,11 @@ export function repairProject(p: Project): string[] {
     mediaSearchPaths: p.settings?.mediaSearchPaths ?? [],
     useProxies: p.settings?.useProxies ?? true,
   };
+  if (p.origin !== undefined) {
+    const o = p.origin as unknown;
+    const ok = isObj(o) && typeof o.path === 'string' && typeof o.name === 'string' && typeof o.sequenceId === 'string' && typeof o.at === 'number' && Number.isFinite(o.at) && (o.replaceMediaId === undefined || typeof o.replaceMediaId === 'string');
+    if (!ok || p.mode !== 'photo') delete p.origin;
+  }
   if (!p.rootBinId || !p.bins[p.rootBinId]) {
     const root = createBin('Project', null);
     p.bins[root.id] = root;

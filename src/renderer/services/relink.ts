@@ -6,7 +6,7 @@
 import type { MediaItem } from '@core/model';
 import { act, store } from '../state/project';
 import { toast, useEditor } from '../state/editor';
-import { baseName, createProxy, dirName, ensurePlayable } from './media';
+import { baseName, createProxy, dirName, ensurePlayable, refreshStill } from './media';
 import { mbProbe } from '@engine/analysis';
 
 const join = (a: string, b: string) => `${a.replace(/[\\/]+$/, '')}/${b}`;
@@ -20,6 +20,8 @@ export async function checkMedia(projectPath: string | null): Promise<string[]> 
     media.map(async (m) => {
       const st = await window.veyra.fs.stat(m.path);
       if (st && !st.isDirectory) {
+        // A still saved again since (a photo document edited in photo mode): show the new picture.
+        if (m.kind === 'image' && (st.size !== m.size || Math.abs(st.mtimeMs - m.mtimeMs) > 1)) await refreshStill(m.id);
         await checkRotation(m);
         return;
       }

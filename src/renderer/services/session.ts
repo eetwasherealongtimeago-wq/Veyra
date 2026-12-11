@@ -104,6 +104,10 @@ export function initSession() {
     void openProject(path);
   });
   window.addEventListener('beforeunload', () => flushJournal());
+  // A photo document this project uses was saved: show the new picture.
+  window.veyra.photo.onChanged((path) => {
+    if (Object.values(store.state.media).some((m) => m.path === path)) void import('./media').then((m) => m.refreshStillsAt(path));
+  });
   updateTitle();
 }
 
@@ -280,7 +284,7 @@ export async function openProject(path?: string) {
   }
 }
 
-export async function save(opts: { auto?: boolean; as?: boolean; force?: boolean } = {}): Promise<boolean> {
+export async function save(opts: { auto?: boolean; as?: boolean; force?: boolean; /** Where the save dialog starts for an untitled file. */ dir?: string } = {}): Promise<boolean> {
   if (saving) await saving;
   const photo = store.state.mode === 'photo';
   const ext = photo ? PHOTO_EXT : PROJECT_EXT;
@@ -301,7 +305,7 @@ export async function save(opts: { auto?: boolean; as?: boolean; force?: boolean
     if (opts.auto) return false;
     const file = `${store.state.name.replace(/[\\/:*?"<>|]/g, '_')}.${ext}`;
     const sync = settings().syncFolder;
-    const def = path ? `${path.replace(/\.(veyra|veyraphoto)$/i, '')}.${ext}` : sync ? `${sync}/${file}` : file;
+    const def = path ? `${path.replace(/\.(veyra|veyraphoto)$/i, '')}.${ext}` : opts.dir ? `${opts.dir}/${file}` : sync ? `${sync}/${file}` : file;
     const what = photo ? 'photo' : 'project';
     const picked = await window.veyra.dialog.saveFile({ title: opts.as ? `Save ${what} as` : `Save ${what}`, defaultPath: def, filters: photo ? PHOTO_FILTERS : FILTERS });
     if (!picked) return false;

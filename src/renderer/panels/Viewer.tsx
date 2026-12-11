@@ -11,7 +11,7 @@ import { transports } from '../services/transport';
 import * as E from '../services/edit';
 import { IconButton, Select, cx, showMenu } from '../ui/controls';
 import { Icon } from '../ui/Icon';
-import { keysFor } from '../services/commands';
+import { keysFor, runCommand } from '../services/commands';
 import { TransformOverlay } from './TransformOverlay';
 import { TrackerOverlay, useActiveTracker } from './TrackerOverlay';
 import { useCompUi } from '../state/focus';
@@ -161,6 +161,7 @@ function ViewerHeader({ id, view, setView, safe, setSafe, photo }: { id: ViewerI
               { separator: true },
               { heading: true, label: 'Channels' },
               ...['RGB', 'Red', 'Green', 'Blue', 'Alpha', 'Luma'].map((l, i) => ({ label: l, checked: (view.channel ?? 0) === i, run: () => setView((s) => ({ ...s, channel: i })) })),
+              ...(id === 'program' ? [{ separator: true }, { label: 'Edit frame in photo mode', run: () => runCommand('clip.frameToPhoto') }] : []),
             ],
             r.right - 200,
             r.bottom + 2,

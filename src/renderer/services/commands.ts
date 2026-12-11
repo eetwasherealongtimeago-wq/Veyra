@@ -11,6 +11,7 @@ import { newProject, openProject, closeProject, save, revealProject } from './se
 import { importMedia, MEDIA_FILTERS } from './media';
 import * as P from './photo';
 import { createCaptions, exportCaptions, transcribeMedia } from './transcribe';
+import { canEditImageInPhoto, canReturnToVideo, editFrameInPhoto, editImageInPhoto, returnToVideo } from './roundtrip';
 import type { MenuItemSpec } from '@shared/ipc';
 import { PHOTO_COMMANDS, clearOrDeleteLayer } from '../photo/commands';
 
@@ -128,6 +129,10 @@ export const COMMANDS: Command[] = [
   { id: 'mark.goOut', label: 'Go to out', group: 'Mark', keys: ['Shift+O'], run: () => goMark('out') },
   { id: 'mark.marker', label: 'Add marker', group: 'Mark', keys: ['M'], run: E.addMarker },
   { id: 'mark.matchFrame', label: 'Match frame', group: 'Mark', keys: ['F'], run: E.matchFrame },
+  // Between video and photo mode, without exporting
+  { id: 'clip.frameToPhoto', label: 'Edit frame in photo mode', group: 'Clip', run: () => void editFrameInPhoto(), enabled: hasSeq },
+  { id: 'clip.imageToPhoto', label: 'Edit image in photo mode', group: 'Clip', run: () => void editImageInPhoto(), enabled: canEditImageInPhoto },
+  { id: 'photo.back', label: 'Back to video project', group: 'File', mode: 'photo', run: () => void returnToVideo(), enabled: canReturnToVideo, global: true },
   // Playback
   { id: 'play.toggle', label: 'Play / pause', group: 'Playback', keys: ['Space'], run: () => activeTransport().toggle() },
   { id: 'play.forward', label: 'Play forward (faster on repeat)', group: 'Playback', keys: ['L'], run: () => activeTransport().shuttle(1) },
@@ -338,7 +343,7 @@ export function installShortcuts() {
 /** Menu structure (custom title-bar menus on Windows/Linux, native menu on macOS). */
 export type Menu = { label: string; items: (string | '-')[] };
 export const PHOTO_MENUS: Menu[] = [
-  { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'image.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
+  { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'photo.back', '-', 'image.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
   { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'pedit.cut', 'pedit.copy', 'pedit.copyMerged', 'pedit.paste', '-', 'pedit.fillFg', 'pedit.fillBg', 'pedit.clear', 'pedit.remove'] },
   { label: 'Image', items: ['image.canvas', 'image.size', 'image.upscale', '-', 'image.cropSel', 'image.trim', '-', 'image.rotateCw', 'image.rotateCcw', 'image.rotate180', 'image.flipH', 'image.flipV', '-', 'image.export'] },
   { label: 'Layer', items: ['layer.newPixel', 'layer.addImage', 'layer.addText', 'layer.addFill', 'layer.addAdjust', '-', 'layer.viaCopy', 'layer.viaCut', 'layer.duplicate', 'layer.delete', '-', 'mask.add', 'mask.addHide', 'mask.toggle', 'mask.invert', 'mask.apply', 'mask.delete', 'paint.target', 'layer.removeBg', '-', 'layer.rasterize', 'layer.mergeDown', 'layer.flatten', '-', 'layer.toggle', 'layer.up', 'layer.down', 'layer.selectUp', 'layer.selectDown'] },
@@ -351,7 +356,7 @@ export const menusFor = (mode: Mode = currentMode()): Menu[] => (mode === 'photo
 export const MENUS: Menu[] = [
   { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'file.import', 'file.importFolder', 'file.relink', '-', 'file.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
   { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInsert', 'edit.delete', 'edit.rippleDelete', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.split', 'edit.splitAll', 'edit.rippleStart', 'edit.rippleEnd', 'edit.link', 'edit.enable'] },
-  { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'media.transcribe', '-', 'mark.matchFrame'] },
+  { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'media.transcribe', '-', 'clip.frameToPhoto', 'clip.imageToPhoto', '-', 'mark.matchFrame'] },
   { label: 'Sequence', items: ['seq.new', 'seq.settings', '-', 'seq.addVideo', 'seq.addAudio', '-', 'seq.captions', 'seq.exportCaptions', '-', 'mark.in', 'mark.out', 'mark.clip', 'mark.clear', 'mark.marker', '-', 'tl.snap', 'tl.linked', 'tl.zoomIn', 'tl.zoomOut', 'tl.zoomFit'] },
   { label: 'Playback', items: ['play.toggle', 'play.forward', 'play.reverse', 'play.stop', '-', 'play.prevFrame', 'play.nextFrame', 'play.prevEdit', 'play.nextEdit', 'play.start', 'play.end', '-', 'play.loop', 'play.inOut'] },
   { label: 'View', items: ['layout.edit', 'layout.composite', 'layout.color', 'layout.audio', 'layout.deliver', '-', 'view.scopes', 'view.palette', 'view.fullscreen'] },
