@@ -6,6 +6,7 @@
 import { defaultAudioProps, defaultGrade, defaultSequenceSettings, defaultTransform, defaultVideoProps, createBin, createTrack } from './factory';
 import { SCHEMA_VERSION, type Clip, type Project, type Sequence } from './model';
 import { clipEnd, clipsOnTrack, allTracks } from './timeline';
+import { repairComp } from './comp';
 
 export const FILE_MAGIC = 'veyra-project';
 
@@ -166,6 +167,12 @@ function repairSequence(p: Project, s: Sequence): string[] {
       delete s.clips[c.id];
       notes.push(`Removed a pixel layer "${c.name}" whose pixels are missing.`);
       continue;
+    }
+    const comp = c.video?.comp;
+    const compNote = comp ? repairComp(comp) : null;
+    if (compNote) {
+      delete c.video!.comp;
+      notes.push(compNote.replace('{clip}', c.name));
     }
     const mask = c.video?.mask;
     if (mask && !(mask.raster && mask.raster.id && mask.raster.rev)) {

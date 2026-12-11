@@ -155,13 +155,18 @@ export function MediaPool({ tabs }: { tabs?: React.ReactNode } = {}) {
   const removeMedia = async (ids: string[]) => {
     const used = ids.reduce((n, id) => n + mediaUsage(store.state, id), 0);
     if (used) {
-      const c = await window.veyra.dialog.message({ type: 'warning', message: `Remove ${ids.length === 1 ? `“${store.state.media[ids[0]].name}”` : `${ids.length} items`} from the project?`, detail: `${used} clip${used === 1 ? ' uses' : 's use'} this media and will be removed from sequences too. Files on disk are not touched.`, buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1 });
+      const c = await window.veyra.dialog.message({ type: 'warning', message: `Remove ${ids.length === 1 ? `“${store.state.media[ids[0]].name}”` : `${ids.length} items`} from the project?`, detail: `${used} clip${used === 1 ? ' uses' : 's use'} this media. Clips of it are removed from sequences, and compositions that show it lose it. Files on disk are not touched.`, buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1 });
       if (c !== 0) return;
     }
     act(ids.length === 1 ? 'Remove media' : `Remove ${ids.length} media items`, (p) => {
       for (const id of ids) {
         delete p.media[id];
-        for (const s of Object.values(p.sequences)) for (const c of Object.values(s.clips)) if (c.mediaId === id) delete s.clips[c.id];
+        for (const s of Object.values(p.sequences))
+          for (const c of Object.values(s.clips)) {
+            if (c.mediaId === id) delete s.clips[c.id];
+            // Compositions that showed it keep their node, now empty.
+            else for (const n of Object.values(c.video?.comp?.nodes ?? {})) if (n.type === 'media' && n.params.media?.value === id) n.params.media.value = '';
+          }
       }
     });
     if (editor().source.mediaId && ids.includes(editor().source.mediaId!)) source.loadSource(null);

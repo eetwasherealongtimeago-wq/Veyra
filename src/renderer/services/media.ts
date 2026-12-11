@@ -390,8 +390,10 @@ export function peaksFor(m: MediaItem, stream = 0): Promise<Peaks | null> {
   return pr;
 }
 
+/** How many clips use a media item, on the timeline or in their composition. */
 export function mediaUsage(p: Project, mediaId: string): number {
   let n = 0;
-  for (const s of Object.values(p.sequences)) for (const c of Object.values(s.clips)) if (c.mediaId === mediaId) n++;
+  for (const s of Object.values(p.sequences))
+    for (const c of Object.values(s.clips)) if (c.mediaId === mediaId || Object.values(c.video?.comp?.nodes ?? {}).some((x) => x.type === 'media' && x.params.media?.value === mediaId)) n++;
   return n;
 }

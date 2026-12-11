@@ -4,7 +4,7 @@
  */
 import { EFFECT_MAP, BLEND_MODES, TRANSITIONS } from '@core/effects';
 import { sampleCurve, parseCube } from '@core/curves';
-import type { Clip, Effect, GradeNode, MediaItem, Project, Sequence, Transition } from '@core/model';
+import type { Clip, Comp, CompNode, Effect, GradeNode, MediaItem, Project, Sequence, Transition } from '@core/model';
 import { evalParam, evalAny, ease } from '@core/params';
 import { FLICKS, type Time } from '@core/time';
 import { clipEnd, sourceSeconds, transitionRange } from '@core/timeline';
@@ -24,7 +24,9 @@ import { openInput, mediaUrl } from '../decode/inputs';
 import { VideoReader, covers, type FrameInfo } from '../decode/videoReader';
 import { renderText } from './text';
 import { inflate, maskFrameAt, maskHeaderSize, parseMaskHeader, unpackMaskFrame, type MaskHeader } from '@core/maskfile';
-import { followedWindow, stabilizeCorrection, textureWarp } from '@core/tracking';
+import { apply, followedWindow, sourceFrame, stabilizeCorrection, textureWarp, trackerMotion, type Sim } from '@core/tracking';
+import { compNodeSpec, evalOrder, outputNode } from '@core/comp';
+import { defaultTextStyle } from '@core/factory';
 import { sourceColor, type SourceColor } from '@core/hdr';
 
 export interface ViewParams {
@@ -40,6 +42,18 @@ export interface ViewParams {
 export interface RenderStats {
   missingFrames: number;
   layers: number;
+}
+
+/** A clip's picture before its transform: the target and its natural size in sequence px × scale. */
+interface Layer {
+  tgt: Target;
+  w: number;
+  h: number;
+  rotation: number;
+  fitBase: boolean;
+  extraOpacity: number;
+  dy: number;
+  extraScale: number;
 }
 
 interface SourceTex {
@@ -112,6 +126,8 @@ export class Renderer {
     mk('scopeResolve', S.FS_SCOPE_RESOLVE);
     mk('yuv420', S.FS_YUV420);
     mk('scopePoint', S.FS_SCOPE_POINT, S.VS_SCOPE);
+    mk('compShape', S.FS_COMP_SHAPE);
+    mk('compMask', S.FS_COMP_MASK);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -526,10 +542,26 @@ export class Renderer {
   }
 
   /**
-   * Produce the processed source image for a clip at time t (before transform).
-   * Returns the target plus the layer's natural size in sequence pixels (× scale).
+   * The image a clip lays on the timeline at time t (before its transform): its composition's
+   * output when it has one, otherwise its own picture.
    */
-  private clipSource(seq: Sequence, clip: Clip, t: Time, scale: number): { tgt: Target; w: number; h: number; rotation: number; fitBase: boolean; extraOpacity: number; dy: number; extraScale: number } | null {
+  private clipSource(seq: Sequence, clip: Clip, t: Time, scale: number): Layer | null {
+    const comp = clip.video?.comp;
+    if (comp?.enabled && clip.type !== 'adjustment') {
+      const out = outputNode(comp);
+      if (out) {
+        const tgt = this.evalComp(seq, clip, comp, out.id, t, scale);
+        return { tgt, w: tgt.width, h: tgt.height, rotation: 0, fitBase: true, extraOpacity: 1, dy: 0, extraScale: 1 };
+      }
+    }
+    return this.clipPicture(seq, clip, t, scale);
+  }
+
+  /**
+   * Produce the processed source image for a clip at time t (before transform): source, grade,
+   * effects. Returns the target plus the layer's natural size in sequence pixels (× scale).
+   */
+  private clipPicture(seq: Sequence, clip: Clip, t: Time, scale: number): Layer | null {
     const project = this.project!;
     const lt = t - clip.start;
     let tgt: Target | null = null;
@@ -633,6 +665,313 @@ export class Renderer {
       }
     }
     return { tgt, w, h, rotation, fitBase, extraOpacity, dy, extraScale };
+  }
+
+  // ─── compositions (Composite page) ───────────────────────────────────────
+
+  /** A transparent 1 × 1 texture: the backdrop of a layer drawn onto nothing. */
+  private blank: WebGLTexture | null = null;
+  private blankTex(): WebGLTexture {
+    if (!this.blank) {
+      const gl = this.gl;
+      this.blank = makeTexture(gl);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    }
+    return this.blank;
+  }
+
+  /**
+   * Draw `src` into a new W × H target over `dst` (or over nothing): its centre at (x, y) output
+   * px from the frame's centre, scaled by sx, sy (source px to output px), turned clockwise by
+   * `rot` radians. With `edges` false the source's edge pixels extend past it (padded layers).
+   */
+  private drawLayer(dst: Target | null, src: Target, W: number, H: number, o: { x?: number; y?: number; sx?: number; sy?: number; rot?: number; opacity?: number; mode?: number; mask?: WebGLTexture | null; edges?: boolean }): Target {
+    const gl = this.gl;
+    const c = Math.cos(o.rot ?? 0);
+    const sn = Math.sin(o.rot ?? 0);
+    const isx = 1 / ((o.sx ?? 1) || 1e-6);
+    const isy = 1 / ((o.sy ?? 1) || 1e-6);
+    const m00 = isx * c;
+    const m01 = isx * sn;
+    const m10 = -isy * sn;
+    const m11 = isy * c;
+    const x = o.x ?? 0;
+    const y = o.y ?? 0;
+    const out = this.pool.get(W, H);
+    out.bind();
+    const p = this.use('layer');
+    this.bindTex(p, 'u_dst', dst?.tex ?? this.blankTex(), 0);
+    this.bindTex(p, 'u_src', src.tex, 1);
+    gl.uniformMatrix3fv(p.u('u_inv'), false, new Float32Array([m00, m10, 0, m01, m11, 0, -(m00 * x + m01 * y), -(m10 * x + m11 * y), 1]));
+    gl.uniform2f(p.u('u_outSize'), W, H);
+    gl.uniform2f(p.u('u_srcSize'), src.width, src.height);
+    gl.uniform4fv(p.u('u_crop'), o.edges === false ? [-1, -1, -1, -1] : [0, 0, 0, 0]);
+    gl.uniform1f(p.u('u_opacity'), Math.max(0, Math.min(1, o.opacity ?? 1)));
+    gl.uniform1i(p.u('u_mode'), o.mode ?? 0);
+    gl.uniform1f(p.u('u_feather'), 0);
+    this.bindTex(p, 'u_mask', o.mask ?? src.tex, 2);
+    gl.uniform1i(p.u('u_hasMask'), o.mask ? 1 : 0);
+    gl.uniform1i(p.u('u_maskInvert'), 0);
+    gl.uniform1f(p.u('u_maskDensity'), 1);
+    this.draw();
+    return out;
+  }
+
+  /** Scale that fits a w × h picture into W × H: fit inside, fill or stretch. */
+  private static fitScale(fit: string, w: number, h: number, W: number, H: number): [number, number] {
+    if (fit === 'fill') return [Math.max(W / w, H / h), Math.max(W / w, H / h)];
+    if (fit === 'stretch') return [W / w, H / h];
+    if (fit === 'none') return [1, 1];
+    return [Math.min(W / w, H / h), Math.min(W / w, H / h)];
+  }
+
+  /** A clip or media picture placed in the W × H frame like a clip on the timeline: fitted and upright. */
+  private fitLayer(src: Layer, fit: string, W: number, H: number): Target {
+    const rot90 = Math.abs(src.rotation) % 180 === 90;
+    const [fx, fy] = src.fitBase ? Renderer.fitScale(fit, rot90 ? src.h : src.w, rot90 ? src.w : src.h, W, H) : [1, 1];
+    const padded = src.tgt.width !== src.w || src.tgt.height !== src.h;
+    return this.drawLayer(null, src.tgt, W, H, { y: src.dy, sx: fx * src.extraScale, sy: fy * src.extraScale, rot: (src.rotation * Math.PI) / 180, opacity: src.extraOpacity, edges: !padded });
+  }
+
+  /**
+   * Evaluate a clip's composition at t up to node `id`, at the sequence's size × scale. The
+   * caller owns the result; every other image goes back to the pool once nothing reads it.
+   */
+  evalComp(seq: Sequence, clip: Clip, comp: Comp, id: string, t: Time, scale: number): Target {
+    const W = Math.max(2, Math.round(seq.settings.width * scale));
+    const H = Math.max(2, Math.round(seq.settings.height * scale));
+    const order = evalOrder(comp, id);
+    const reads = new Map<string, number>();
+    for (const nid of order) for (const src of Object.values(comp.nodes[nid].inputs)) if (src && comp.nodes[src]) reads.set(src, (reads.get(src) ?? 0) + 1);
+    const results = new Map<string, Target | null>();
+    // One target can be several nodes' image (a node passing its input through).
+    const holders = new Map<Target, number>();
+    const drop = (x: Target | null | undefined) => {
+      if (!x) return;
+      const n = (holders.get(x) ?? 1) - 1;
+      if (n > 0) holders.set(x, n);
+      else {
+        holders.delete(x);
+        this.pool.release(x);
+      }
+    };
+    for (const nid of order) {
+      const node = comp.nodes[nid];
+      const input = (k: string) => {
+        const src = node.inputs[k];
+        return src ? (results.get(src) ?? null) : null;
+      };
+      let out = this.compNode(seq, clip, comp, node, input, t, scale, W, H);
+      if (out && (out.width !== W || out.height !== H)) {
+        // Effects that grow their image (a drop shadow) are cut back to the frame.
+        const fitted = this.drawLayer(null, out, W, H, { edges: false });
+        if (![...results.values()].includes(out)) this.pool.release(out);
+        out = fitted;
+      }
+      results.set(nid, out);
+      if (out) holders.set(out, (holders.get(out) ?? 0) + 1);
+      for (const src of Object.values(node.inputs)) {
+        if (!src || !reads.has(src)) continue;
+        const n = reads.get(src)! - 1;
+        reads.set(src, n);
+        if (n === 0) drop(results.get(src));
+      }
+    }
+    let final = results.get(id) ?? null;
+    for (const x of holders.keys()) if (x !== final) this.pool.release(x);
+    if (!final) {
+      final = this.pool.get(W, H);
+      final.clear();
+    }
+    return final;
+  }
+
+  /** A composition node's parameter at clip time `lt`. */
+  private nodeParam(node: CompNode, key: string, lt: Time): never {
+    const def = compNodeSpec(node)?.params.find((x) => x.key === key)?.default;
+    const param = node.params[key];
+    if (!param) return def as never;
+    return (typeof param.value === 'number' ? evalParam(param as never, lt, def as number) : evalAny(param, lt, def)) as never;
+  }
+
+  /** The source second a media node shows at sequence time t: from its start offset, held on its last frame. */
+  compMediaTime(clip: Clip, node: CompNode, t: Time, m: MediaItem): number {
+    const lt = t - clip.start;
+    const s = lt / FLICKS + Number(this.nodeParam(node, 'offset', lt) ?? 0);
+    return Math.max(0, Math.min(s, Math.max(0, m.duration / FLICKS - 1e-3)));
+  }
+
+  /**
+   * How a transform node's tracker moved its region since the reference frame, in output px
+   * about the frame's centre: the clip's source motion carried through the way the
+   * composition's clip node fits and turns the clip.
+   */
+  private compFollow(seq: Sequence, clip: Clip, comp: Comp, node: CompNode, t: Time, scale: number, W: number, H: number): Sim | null {
+    const lt = t - clip.start;
+    const id = String(this.nodeParam(node, 'tracker', lt) ?? '');
+    const tracker = id ? clip.video?.trackers?.find((x) => x.id === id) : undefined;
+    const m = tracker && clip.mediaId ? this.project?.media[clip.mediaId] : undefined;
+    if (!tracker || !m?.video) return null;
+    const motion = trackerMotion(tracker, Number(this.nodeParam(node, 'trackFrom', lt)) || 0, sourceFrame(this.sourceTime(clip, t, m), tracker.fps), m.video.height / m.video.width);
+    if (!motion) return null;
+    const clipNode = Object.values(comp.nodes).find((x) => x.type === 'clip');
+    const rotation = m.video.rotation ?? 0;
+    const rot90 = Math.abs(rotation) % 180 === 90;
+    const mw = m.video.width * scale;
+    const mh = m.video.height * scale;
+    const [fx, fy] = Renderer.fitScale(String(clipNode?.params.fit?.value ?? 'fit'), rot90 ? mh : mw, rot90 ? mw : mh, W, H);
+    // Frame-width units of the coded source → output px. Conjugating by a turn and a uniform
+    // scale keeps the motion's own scale and turn and carries its move.
+    const k = Math.sqrt(fx * fy) * mw;
+    const r = (rotation * Math.PI) / 180;
+    const c = Math.cos(r);
+    const s = Math.sin(r);
+    void seq;
+    return { a: motion.a, b: motion.b, tx: k * (c * motion.tx - s * motion.ty), ty: k * (s * motion.tx + c * motion.ty) };
+  }
+
+  private compNode(seq: Sequence, clip: Clip, comp: Comp, node: CompNode, input: (k: string) => Target | null, t: Time, scale: number, W: number, H: number): Target | null {
+    const gl = this.gl;
+    const spec = compNodeSpec(node);
+    if (!spec) return null;
+    if (!node.enabled) {
+      const k = spec.inputs[0]?.key;
+      return k ? input(k) : null;
+    }
+    const lt = t - clip.start;
+    const P = (k: string) => this.nodeParam(node, k, lt);
+    const num = (k: string) => Number(P(k)) || 0;
+    switch (node.type) {
+      case 'output':
+        return input('image');
+      case 'clip': {
+        const src = this.clipPicture(seq, clip, t, scale);
+        if (!src) return null;
+        const out = this.fitLayer(src, String(P('fit')), W, H);
+        this.pool.release(src.tgt);
+        return out;
+      }
+      case 'media': {
+        const m = this.project?.media[String(P('media') ?? '')];
+        if (!m || (m.kind !== 'video' && m.kind !== 'image')) return null;
+        const w = Math.max(2, Math.round((m.video?.width ?? 1920) * scale));
+        const h = Math.max(2, Math.round((m.video?.height ?? 1080) * scale));
+        const key = `${clip.id}/${node.id}`;
+        let tgt: Target | null = null;
+        if (m.kind === 'image') {
+          const st = this.still(m);
+          if (st) tgt = this.importTex(st, w, h);
+          else if (this.offline.has(m.path)) tgt = this.offlineSlate(w, h, m.name, scale);
+        } else if (this.offline.has(this.mediaPath(m))) tgt = this.offlineSlate(w, h, m.name, scale);
+        else {
+          const f = this.getReader(key, m)?.frameAt(this.compMediaTime(clip, node, t, m), this.playing) ?? null;
+          if (f) tgt = this.importTex(this.uploadFrame(key, f), w, h, sourceColor(m.video));
+          else this.stats.missingFrames++;
+        }
+        if (!tgt) return null;
+        const out = this.fitLayer({ tgt, w, h, rotation: m.video?.rotation ?? 0, fitBase: true, extraOpacity: 1, dy: 0, extraScale: 1 }, String(P('fit')), W, H);
+        this.pool.release(tgt);
+        return out;
+      }
+      case 'solid': {
+        const out = this.pool.get(W, H);
+        out.bind();
+        const p = this.use('solid');
+        gl.uniform4fv(p.u('u_color'), parseColor(String(P('color')), [0, 0, 0, 1]));
+        this.draw();
+        return out;
+      }
+      case 'text': {
+        const style = { ...defaultTextStyle(String(P('text') ?? '')), size: Math.max(1, num('size')), color: String(P('color')), weight: P('bold') ? 700 : 400 };
+        if (!style.text.trim()) return null;
+        const r = renderText(style, scale, lt, clip.duration);
+        const key = `comp:${clip.id}/${node.id}`;
+        const stamp = `${JSON.stringify(style)}|${scale}|${r.width}x${r.height}`;
+        let st = this.textTex.get(key);
+        if (!st || st.stamp !== stamp) {
+          if (!st) st = { tex: makeTexture(gl), w: 0, h: 0, premultiplied: false, stamp };
+          gl.bindTexture(gl.TEXTURE_2D, st.tex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, r.canvas);
+          st.w = r.width;
+          st.h = r.height;
+          st.stamp = stamp;
+          this.textTex.set(key, st);
+        }
+        const src = this.importTex(st, r.width, r.height);
+        const out = this.drawLayer(null, src, W, H, { x: num('x') * scale, y: num('y') * scale + r.dy, sx: r.scale, sy: r.scale, opacity: r.opacity });
+        this.pool.release(src);
+        return out;
+      }
+      case 'transform': {
+        const src = input('image');
+        if (!src) return null;
+        let x = num('x') * scale;
+        let y = num('y') * scale;
+        let s = num('scale') / 100;
+        let rot = (num('rotation') * Math.PI) / 180;
+        const follow = this.compFollow(seq, clip, comp, node, t, scale, W, H);
+        if (follow) {
+          // The position always follows; scale and turn only when asked.
+          [x, y] = apply(follow, x, y);
+          if (P('followScale')) s *= Math.hypot(follow.a, follow.b);
+          if (P('followRotation')) rot += Math.atan2(follow.b, follow.a);
+        }
+        return this.drawLayer(null, src, W, H, { x, y, sx: s * (P('flipH') ? -1 : 1), sy: s * (P('flipV') ? -1 : 1), rot, opacity: num('opacity') / 100 });
+      }
+      case 'merge': {
+        const bg = input('bg');
+        const fg = input('fg');
+        if (!fg) return bg;
+        const mk = input('mask');
+        const mask = mk
+          ? this.pass(mk, 'compMask', (p) => {
+              this.bindTex(p, 'u_mask', mk.tex, 1);
+              gl.uniform1i(p.u('u_channel'), 0);
+              gl.uniform1i(p.u('u_invert'), P('invertMask') ? 1 : 0);
+              gl.uniform1i(p.u('u_mode'), 0);
+            })
+          : null;
+        const s = num('scale') / 100;
+        const out = this.drawLayer(bg, fg, W, H, { x: num('x') * scale, y: num('y') * scale, sx: s, sy: s, rot: (num('rotation') * Math.PI) / 180, opacity: num('opacity') / 100, mode: blendIndex[String(P('blend'))] ?? 0, mask: mask?.tex });
+        this.pool.release(mask);
+        return out;
+      }
+      case 'shape': {
+        const out = this.pool.get(W, H);
+        out.bind();
+        const p = this.use('compShape');
+        const hw = Math.max(0, num('width')) * scale * 0.5;
+        const hh = Math.max(0, num('height')) * scale * 0.5;
+        gl.uniform2f(p.u('u_outSize'), W, H);
+        gl.uniform2f(p.u('u_center'), num('x') * scale, num('y') * scale);
+        gl.uniform2f(p.u('u_half'), hw, hh);
+        gl.uniform1f(p.u('u_rot'), (num('rotation') * Math.PI) / 180);
+        gl.uniform1f(p.u('u_round'), (Math.max(0, Math.min(100, num('roundness'))) / 100) * Math.min(hw, hh));
+        gl.uniform1f(p.u('u_feather'), Math.max(0, num('feather')) * scale);
+        gl.uniform1i(p.u('u_ellipse'), P('shape') === 'ellipse' ? 1 : 0);
+        gl.uniform1i(p.u('u_invert'), P('invert') ? 1 : 0);
+        gl.uniform4fv(p.u('u_color'), parseColor(String(P('color')), [1, 1, 1, 1]));
+        this.draw();
+        return out;
+      }
+      case 'matte': {
+        const img = input('image');
+        const mk = input('mask');
+        if (!img || !mk) return img;
+        return this.pass(img, 'compMask', (p) => {
+          this.bindTex(p, 'u_mask', mk.tex, 1);
+          gl.uniform1i(p.u('u_channel'), P('channel') === 'luma' ? 1 : 0);
+          gl.uniform1i(p.u('u_invert'), P('invert') ? 1 : 0);
+          gl.uniform1i(p.u('u_mode'), 1);
+        });
+      }
+      case 'effect': {
+        const src = input('image');
+        if (!src || !node.effect) return src;
+        return this.effect(src, { id: node.id, type: node.effect, enabled: true, params: node.params }, lt, scale, t);
+      }
+    }
+    return null;
   }
 
   /** A grade node with its window where its tracker has it at sequence time `t`. */
@@ -929,7 +1268,7 @@ export class Renderer {
   }
 
   /** Composite a processed layer onto acc (ping-pong) using the clip's transform. */
-  private compositeLayer(acc: Target, src: { tgt: Target; w: number; h: number; rotation: number; fitBase: boolean; extraOpacity: number; dy: number; extraScale: number }, clip: Clip, lt: Time, scale: number, seq: Sequence, blend?: number, opacityOverride?: number): Target {
+  private compositeLayer(acc: Target, src: Layer, clip: Clip, lt: Time, scale: number, seq: Sequence, blend?: number, opacityOverride?: number): Target {
     const gl = this.gl;
     const v = clip.video!;
     const tr = v.transform;
@@ -1207,6 +1546,31 @@ export class Renderer {
             await sleep(5);
           }
         }
+        // Media its composition plays.
+        const comp = c.video?.comp;
+        const out = comp?.enabled && c.enabled ? outputNode(comp) : undefined;
+        for (const nid of out ? evalOrder(comp!, out.id) : []) {
+          const node = comp!.nodes[nid];
+          const nm = node.type === 'media' && node.enabled ? project.media[String(node.params.media?.value ?? '')] : undefined;
+          if (!nm) continue;
+          if (nm.kind === 'image') {
+            while (!this.still(nm) && !this.offline.has(nm.path)) {
+              if (performance.now() - started > timeoutMs) throw new Error(`Timed out loading ${nm.name}`);
+              await sleep(5);
+            }
+            continue;
+          }
+          if (nm.kind !== 'video') continue;
+          const nt = this.compMediaTime(c, node, tt, nm);
+          for (;;) {
+            if (this.offline.has(this.mediaPath(nm))) break;
+            const reader = this.getReader(`${c.id}/${node.id}`, nm);
+            const f = reader?.frameAt(nt, true);
+            if (f && (covers(f, nt) || (nt >= f.start && reader!.exhausted))) break;
+            if (performance.now() - started > timeoutMs) throw new Error(`Timed out decoding "${nm.name}" at ${nt.toFixed(3)}s`);
+            await sleep(2);
+          }
+        }
         if (c.type !== 'media' || !c.mediaId || !c.video) continue;
         const m = project.media[c.mediaId];
         if (!m) continue;
@@ -1242,8 +1606,12 @@ export class Renderer {
     // fonts / LUTs referenced by grades
     for (const c of Object.values(seq.clips)) {
       if (!(c.start <= t && t < clipEnd(c)) || !c.video) continue;
-      for (const n of c.video.grade.nodes) if (n.lut?.path) while (this.luts.get(n.lut.path) === 'loading' || !this.luts.has(n.lut.path)) {
-        this.lut(n.lut.path);
+      const paths = c.video.grade.nodes.map((n) => n.lut?.path ?? '');
+      // LUT effects, on the clip and in its composition.
+      for (const fx of [...c.video.effects, ...Object.values(c.video.comp?.enabled ? c.video.comp.nodes : {}).map((n) => ({ type: n.effect, enabled: n.enabled && n.type === 'effect', params: n.params }))])
+        if (fx.enabled && fx.type === 'lut') paths.push(String(fx.params.file?.value ?? ''));
+      for (const path of paths) while (path && (this.luts.get(path) === 'loading' || !this.luts.has(path))) {
+        this.lut(path);
         if (performance.now() - started > timeoutMs) break;
         await sleep(5);
       }

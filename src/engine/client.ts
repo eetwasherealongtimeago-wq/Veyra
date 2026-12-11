@@ -109,6 +109,9 @@ export class EngineClient {
   maskPreview(clipId: string | null, nodeId: string | null) {
     this.send({ type: 'maskPreview', clipId, nodeId });
   }
+  compView(clipId: string | null, nodeId: string | null) {
+    this.send({ type: 'compView', clipId, nodeId });
+  }
   grab(t: Time, width: number, sequenceId?: string, only?: GrabOnly): Promise<ImageBitmap | null> {
     const id = this.nextGrab++;
     return new Promise((resolve) => {

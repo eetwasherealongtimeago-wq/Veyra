@@ -14,6 +14,7 @@ import { Icon } from '../ui/Icon';
 import { keysFor } from '../services/commands';
 import { TransformOverlay } from './TransformOverlay';
 import { TrackerOverlay, useActiveTracker } from './TrackerOverlay';
+import { useCompUi } from '../state/focus';
 import { attachEngine, detachEngine } from '../photo/raster';
 
 const engines: Partial<Record<ViewerId, EngineClient>> = {};
@@ -308,5 +309,9 @@ export { Icon };
 
 /** On the program viewer: the active tracker's box while one is being edited, otherwise the selected clip's transform. */
 function ProgramOverlay({ rect }: { rect: { x: number; y: number; w: number; h: number } }) {
-  return useActiveTracker() ? <TrackerOverlay rect={rect} /> : <TransformOverlay rect={rect} />;
+  const tracker = useActiveTracker();
+  // A composition node's own image has no clip transform or tracker to draw.
+  const nodeShown = useCompUi((s) => s.shown) !== null;
+  if (nodeShown) return null;
+  return tracker ? <TrackerOverlay rect={rect} /> : <TransformOverlay rect={rect} />;
 }

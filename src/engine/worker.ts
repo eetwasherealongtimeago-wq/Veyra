@@ -31,6 +31,7 @@ let lastScopeAt = 0;
 let lastFrameIndex = -1;
 let autoScale = 1;
 let maskPreview: { clipId: string | null; nodeId: string | null } = { clipId: null, nodeId: null };
+let compView: { clipId: string | null; nodeId: string | null } = { clipId: null, nodeId: null };
 // stats
 let framesShown = 0;
 let dropped = 0;
@@ -92,8 +93,12 @@ function frame() {
   renderer.playing = playing;
   renderer.stats = { missingFrames: 0, layers: 0 };
   const scale = renderScale(seq);
-  let tgt = renderer.renderSequence(seq, tf, scale);
-  if (maskPreview.clipId && maskPreview.nodeId) {
+  // The Composite page shows a node's own image while one is picked and its clip is under the playhead.
+  const viewClip = compView.clipId ? seq.clips[compView.clipId] : undefined;
+  const viewComp = viewClip?.video?.comp;
+  const nodeView = !!(viewClip && viewComp?.enabled && compView.nodeId && viewComp.nodes[compView.nodeId] && viewClip.start <= tf && tf < viewClip.start + viewClip.duration);
+  let tgt = nodeView ? renderer.evalComp(seq, viewClip!, viewComp!, compView.nodeId!, tf, scale) : renderer.renderSequence(seq, tf, scale);
+  if (!nodeView && maskPreview.clipId && maskPreview.nodeId) {
     const clip = seq.clips[maskPreview.clipId];
     const node = clip?.video?.grade.nodes.find((n) => n.id === maskPreview.nodeId);
     if (clip && node && clip.start <= tf && tf < clip.start + clip.duration) {
@@ -102,7 +107,7 @@ function frame() {
       tgt = m;
     }
   }
-  const rect = renderer.present(tgt, view, seq.settings.width, seq.settings.height);
+  const rect = renderer.present(tgt, nodeView ? { ...view, checker: true } : view, seq.settings.width, seq.settings.height);
   post({ type: 'frameRect', rect });
   if (scopeKinds.length && (!playing || performance.now() - lastScopeAt > 90)) {
     lastScopeAt = performance.now();
@@ -322,6 +327,10 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
         break;
       case 'maskPreview':
         maskPreview = { clipId: msg.clipId, nodeId: msg.nodeId };
+        invalidate();
+        break;
+      case 'compView':
+        compView = { clipId: msg.clipId, nodeId: msg.nodeId };
         invalidate();
         break;
     }

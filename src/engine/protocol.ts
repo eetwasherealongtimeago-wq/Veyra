@@ -41,6 +41,8 @@ export type ToWorker =
   | { type: 'resetMedia'; path?: string }
   | { type: 'grab'; id: number; t: Time; width: number; sequenceId?: string; only?: GrabOnly }
   | { type: 'maskPreview'; clipId: string | null; nodeId: string | null }
+  /** Show one composition node's image instead of the program (Composite page). */
+  | { type: 'compView'; clipId: string | null; nodeId: string | null }
   | { type: 'raster'; id: string; width: number; height: number; bitmap: ImageBitmap | null }
   | { type: 'rasterPatch'; id: string; x: number; y: number; bitmap: ImageBitmap }
   | { type: 'rasterDrop'; id: string };

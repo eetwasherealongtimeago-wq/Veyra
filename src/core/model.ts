@@ -298,6 +298,35 @@ export interface VideoProps {
   mask?: LayerMask;
   /** Regions followed through the clip (video clips). */
   trackers?: Tracker[];
+  /** A node composition that makes this clip's picture (Composite page). */
+  comp?: Comp;
+}
+
+export type CompNodeType = 'clip' | 'media' | 'solid' | 'text' | 'transform' | 'merge' | 'shape' | 'matte' | 'effect' | 'output';
+
+/** One node of a composition. Parameters are stored like effect parameters (see core/comp.ts). */
+export interface CompNode {
+  id: string;
+  type: CompNodeType;
+  /** The effect an `effect` node applies. */
+  effect?: string;
+  name: string;
+  /** Position in the node graph, in graph pixels. */
+  x: number;
+  y: number;
+  enabled: boolean;
+  /** Input port to the node feeding it. */
+  inputs: Record<string, string | null>;
+  params: Record<string, Param<number | string | boolean | number[]>>;
+}
+
+/**
+ * A clip's composition: nodes evaluated at the sequence's size, from its output node back. The
+ * result replaces the clip's own picture, before the clip's grade, effects and transform.
+ */
+export interface Comp {
+  enabled: boolean;
+  nodes: Record<string, CompNode>;
 }
 
 export interface AudioProps {

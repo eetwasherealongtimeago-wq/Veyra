@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import type { Time } from '@core/time';
 import type { RecoveryCandidate } from '@shared/ipc';
 
-export type Layout = 'edit' | 'color' | 'audio' | 'deliver';
+export type Layout = 'edit' | 'composite' | 'color' | 'audio' | 'deliver';
 export type Tool = 'select' | 'trackForward' | 'ripple' | 'roll' | 'slip' | 'slide' | 'razor' | 'hand' | 'zoom';
 export type ViewerId = 'source' | 'program';
 export type Focus = 'media' | 'source' | 'program' | 'timeline' | 'inspector' | 'other';

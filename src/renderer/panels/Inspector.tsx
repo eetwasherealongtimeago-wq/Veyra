@@ -98,7 +98,7 @@ function Section({ title, children, right, defaultOpen = true, id, count }: { ti
   );
 }
 
-function Row({ label, children, keyframe }: { label: string; children: ReactNode; keyframe?: ReactNode }) {
+export function Row({ label, children, keyframe }: { label: string; children: ReactNode; keyframe?: ReactNode }) {
   return (
     <div className="insp-row">
       <span className="insp-kf">{keyframe}</span>
@@ -108,7 +108,7 @@ function Row({ label, children, keyframe }: { label: string; children: ReactNode
   );
 }
 
-type Acc = (c: Draft<Clip>) => Param<number> | undefined;
+export type Acc = (c: Draft<Clip>) => Param<number> | undefined;
 
 const KEY_INTERPS: [Interp, string][] = [
   ['linear', 'Linear'],
@@ -594,7 +594,7 @@ function EffectBlock({ seq, clip, fx, index, count, listOf }: { seq: Sequence; c
   );
 }
 
-function EffectParam({ seq, clip, fx, ps, setVal, acc }: { seq: Sequence; clip: Clip; fx: Effect; ps: ParamSpec; setVal: (k: string, v: number | string | boolean) => void; acc: Acc }) {
+export function EffectParam({ seq, clip, fx, ps, setVal, acc }: { seq: Sequence; clip: Clip; fx: Effect; ps: ParamSpec; setVal: (k: string, v: number | string | boolean) => void; acc: Acc }) {
   const playhead = useEditor((s) => s.playhead);
   const p = fx.params[ps.key] ?? { value: ps.default };
   const tRel = playhead - clip.start;

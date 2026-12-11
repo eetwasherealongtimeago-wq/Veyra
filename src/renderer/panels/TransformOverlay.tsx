@@ -8,6 +8,7 @@ import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'rea
 import type { Clip, MediaItem, Param, Project, Sequence } from '@core/model';
 import { evalParam, setParamAt } from '@core/params';
 import { clipEnd } from '@core/timeline';
+import { outputNode } from '@core/comp';
 import { frameDuration, type Time } from '@core/time';
 import { layoutText } from '@engine/render/text';
 import { loadTitleFonts } from '@engine/render/fonts';
@@ -34,9 +35,19 @@ interface Natural {
   dy: number;
 }
 
-/** The layer's natural size and whether it is fitted to the frame, as the renderer decides. */
-function naturalSize(p: Project, seq: Sequence, clip: Clip, lt: Time): Natural | null {
+/** Whether the clip lays its composition's output (a full-frame image) instead of its own picture. */
+export function compActive(clip: Clip): boolean {
+  const c = clip.video?.comp;
+  return !!(c?.enabled && clip.type !== 'adjustment' && outputNode(c));
+}
+
+/**
+ * The layer's natural size and whether it is fitted to the frame, as the renderer decides. With
+ * `own`, the clip's own picture even when a composition replaces it.
+ */
+function naturalSize(p: Project, seq: Sequence, clip: Clip, lt: Time, own = false): Natural | null {
   const plain = { metaRot: 0, extraScale: 1, dy: 0 };
+  if (!own && compActive(clip)) return { ...plain, w: seq.settings.width, h: seq.settings.height, fit: true };
   if (clip.type === 'media' && clip.mediaId) {
     const m: MediaItem | undefined = p.media[clip.mediaId];
     if (!m?.video) return null;
@@ -61,6 +72,40 @@ function naturalSize(p: Project, seq: Sequence, clip: Clip, lt: Time): Natural |
  * from the frame centre, and `inv` maps back. Mirrors Renderer.compositeLayer.
  */
 export function layerMapping(p: Project, seq: Sequence, clip: Clip, lt: number): { fwd: (q: Pt) => Pt; inv: (q: Pt) => Pt; n: Natural; scale: number; rot: number } | null {
+  const outer = transformMapping(p, seq, clip, lt);
+  if (!outer || !compActive(clip)) return outer;
+  // With a composition, the clip's picture is first fitted into the frame by its Clip node
+  // (Renderer.fitLayer), and that frame is what the clip's transform moves.
+  const own = naturalSize(p, seq, clip, lt, true);
+  if (!own) return null;
+  const node = Object.values(clip.video!.comp!.nodes).find((x) => x.type === 'clip');
+  const W = seq.settings.width;
+  const H = seq.settings.height;
+  const rot90 = Math.abs(own.metaRot) % 180 === 90;
+  const nw = rot90 ? own.h : own.w;
+  const nh = rot90 ? own.w : own.h;
+  const fit = String(node?.params.fit?.value ?? 'fit');
+  let [fx, fy] = !own.fit || fit === 'none' ? [1, 1] : fit === 'fill' ? [Math.max(W / nw, H / nh), Math.max(W / nw, H / nh)] : fit === 'stretch' ? [W / nw, H / nh] : [Math.min(W / nw, H / nh), Math.min(W / nw, H / nh)];
+  fx *= own.extraScale;
+  fy *= own.extraScale;
+  const r = (own.metaRot * Math.PI) / 180;
+  const c = Math.cos(r);
+  const sn = Math.sin(r);
+  return {
+    n: own,
+    scale: outer.scale * Math.sqrt(Math.abs(fx * fy)),
+    rot: outer.rot + r,
+    fwd: ([x, y]) => outer.fwd([c * fx * x - sn * fy * y, sn * fx * x + c * fy * y + own.dy]),
+    inv: (q) => {
+      const [x, y] = outer.inv(q);
+      const dy = y - own.dy;
+      return [(c * x + sn * dy) / (fx || 1e-9), (-sn * x + c * dy) / (fy || 1e-9)];
+    },
+  };
+}
+
+/** layerMapping for the layer the clip lays on the timeline (its composition's frame when it has one). */
+function transformMapping(p: Project, seq: Sequence, clip: Clip, lt: number): { fwd: (q: Pt) => Pt; inv: (q: Pt) => Pt; n: Natural; scale: number; rot: number } | null {
   const v = clip.video;
   const n = naturalSize(p, seq, clip, lt);
   if (!v || !n) return null;

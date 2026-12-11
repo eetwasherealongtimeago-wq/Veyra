@@ -20,6 +20,8 @@ import { useSizes } from './sizes';
 import { TranscriptPanel } from '../panels/Transcript';
 import logo from '../assets/logo.svg';
 
+const CompositeGraph = lazy(() => import('../panels/Composite').then((m) => ({ default: m.CompositeGraph })));
+const CompositeInspector = lazy(() => import('../panels/Composite').then((m) => ({ default: m.CompositeInspector })));
 const ColorPanel = lazy(() => import('../panels/Color').then((m) => ({ default: m.ColorPanel })));
 const Scopes = lazy(() => import('../panels/Scopes').then((m) => ({ default: m.Scopes })));
 const Mixer = lazy(() => import('../panels/Mixer').then((m) => ({ default: m.Mixer })));
@@ -86,8 +88,9 @@ function LeftPanel() {
 }
 
 function Workspace({ layout }: { layout: Layout }) {
-  const [rows, setRows] = useSizes(`${layout}:rows`, layout === 'audio' ? [0.42, 0.58] : layout === 'color' ? [0.46, 0.38, 0.16] : [0.55, 0.45]);
-  const [top, setTop] = useSizes(`${layout}:top`, layout === 'edit' ? [0.22, 0.27, 0.31, 0.2] : layout === 'color' ? [0.62, 0.38] : layout === 'audio' ? [0.4, 0.6] : [0.6, 0.4]);
+  const [rows, setRows] = useSizes(`${layout}:rows`, layout === 'audio' ? [0.42, 0.58] : layout === 'color' ? [0.46, 0.38, 0.16] : layout === 'composite' ? [0.8, 0.2] : [0.55, 0.45]);
+  const [top, setTop] = useSizes(`${layout}:top`, layout === 'edit' ? [0.22, 0.27, 0.31, 0.2] : layout === 'color' ? [0.62, 0.38] : layout === 'audio' ? [0.4, 0.6] : layout === 'composite' ? [0.76, 0.24] : [0.6, 0.4]);
+  const [stack, setStack] = useSizes(`${layout}:stack`, [0.56, 0.44]);
   const [bottom, setBottom] = useSizes(`${layout}:bottom`, [0.94, 0.06]);
   const [cols, setCols] = useSizes(`${layout}:cols`, [0.27, 0.73]);
   const timelineRow = (
@@ -96,6 +99,24 @@ function Workspace({ layout }: { layout: Layout }) {
       <Meters />
     </Split>
   );
+  if (layout === 'composite')
+    // Viewer over the node graph, the node's settings beside both, a short timeline below.
+    return (
+      <Split dir="col" sizes={rows} onSizes={setRows}>
+        <Split dir="row" sizes={top} onSizes={setTop} min={220}>
+          <Split dir="col" sizes={stack} onSizes={setStack} min={140}>
+            <Viewer id="program" />
+            <Suspense fallback={<div className="panel" />}>
+              <CompositeGraph />
+            </Suspense>
+          </Split>
+          <Suspense fallback={<div className="panel" />}>
+            <CompositeInspector />
+          </Suspense>
+        </Split>
+        <Timeline />
+      </Split>
+    );
   if (layout === 'color')
     return (
       <Split dir="col" sizes={rows} onSizes={setRows}>
@@ -156,6 +177,7 @@ function Workspace({ layout }: { layout: Layout }) {
 
 const LAYOUTS: { value: Layout; label: string; cmd: string }[] = [
   { value: 'edit', label: 'Edit', cmd: 'layout.edit' },
+  { value: 'composite', label: 'Composite', cmd: 'layout.composite' },
   { value: 'color', label: 'Color', cmd: 'layout.color' },
   { value: 'audio', label: 'Audio', cmd: 'layout.audio' },
   { value: 'deliver', label: 'Deliver', cmd: 'layout.deliver' },

@@ -161,9 +161,10 @@ export const COMMANDS: Command[] = [
   { id: 'tl.zoomFit', label: 'Zoom to fit', group: 'Timeline', keys: ['\\', 'Shift+Z'], run: () => window.dispatchEvent(new CustomEvent('veyra:tlzoom', { detail: 0 })) },
   // Workspace
   { id: 'layout.edit', label: 'Edit layout', group: 'Workspace', keys: ['Shift+1'], run: setLayout('edit'), checked: () => editor().layout === 'edit' },
-  { id: 'layout.color', label: 'Color layout', group: 'Workspace', keys: ['Shift+2'], run: setLayout('color'), checked: () => editor().layout === 'color' },
-  { id: 'layout.audio', label: 'Audio layout', group: 'Workspace', keys: ['Shift+3'], run: setLayout('audio'), checked: () => editor().layout === 'audio' },
-  { id: 'layout.deliver', label: 'Deliver layout', group: 'Workspace', keys: ['Shift+4'], run: setLayout('deliver'), checked: () => editor().layout === 'deliver' },
+  { id: 'layout.composite', label: 'Composite layout', group: 'Workspace', keys: ['Shift+2'], run: setLayout('composite'), checked: () => editor().layout === 'composite' },
+  { id: 'layout.color', label: 'Color layout', group: 'Workspace', keys: ['Shift+3'], run: setLayout('color'), checked: () => editor().layout === 'color' },
+  { id: 'layout.audio', label: 'Audio layout', group: 'Workspace', keys: ['Shift+4'], run: setLayout('audio'), checked: () => editor().layout === 'audio' },
+  { id: 'layout.deliver', label: 'Deliver layout', group: 'Workspace', keys: ['Shift+5'], run: setLayout('deliver'), checked: () => editor().layout === 'deliver' },
   { id: 'view.scopes', label: 'Video scopes', group: 'Workspace', keys: ['Mod+Shift+W'], run: () => useEditor.setState((s) => ({ scopes: !s.scopes })), checked: () => editor().scopes },
   { id: 'view.palette', label: 'Command palette…', group: 'Workspace', keys: ['Mod+Shift+P', 'Mod+P'], run: () => window.dispatchEvent(new CustomEvent('veyra:palette')), global: true },
   { id: 'view.shortcuts', label: 'Keyboard shortcuts…', group: 'Help', keys: ['Mod+Alt+K'], run: () => useEditor.setState({ dialog: { kind: 'shortcuts' } }), global: true },
@@ -352,7 +353,7 @@ export const MENUS: Menu[] = [
   { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'media.transcribe', '-', 'mark.matchFrame'] },
   { label: 'Sequence', items: ['seq.new', 'seq.settings', '-', 'seq.addVideo', 'seq.addAudio', '-', 'seq.captions', 'seq.exportCaptions', '-', 'mark.in', 'mark.out', 'mark.clip', 'mark.clear', 'mark.marker', '-', 'tl.snap', 'tl.linked', 'tl.zoomIn', 'tl.zoomOut', 'tl.zoomFit'] },
   { label: 'Playback', items: ['play.toggle', 'play.forward', 'play.reverse', 'play.stop', '-', 'play.prevFrame', 'play.nextFrame', 'play.prevEdit', 'play.nextEdit', 'play.start', 'play.end', '-', 'play.loop', 'play.inOut'] },
-  { label: 'View', items: ['layout.edit', 'layout.color', 'layout.audio', 'layout.deliver', '-', 'view.scopes', 'view.palette', 'view.fullscreen'] },
+  { label: 'View', items: ['layout.edit', 'layout.composite', 'layout.color', 'layout.audio', 'layout.deliver', '-', 'view.scopes', 'view.palette', 'view.fullscreen'] },
   { label: 'Help', items: ['view.shortcuts', 'app.checkUpdates', 'app.about'] },
 ];
 

@@ -712,3 +712,57 @@ void main() {
   }
   o = mix(texture(u_from, v_uv), texture(u_to, v_uv), u_p * m);
 }`;
+
+/**
+ * Composite page shape: a rectangle (rounded corners) or ellipse, soft-edged, in output pixels
+ * from the frame's centre with y down. Premultiplied color × coverage.
+ */
+export const FS_COMP_SHAPE = `#version 300 es
+${COMMON}
+uniform vec2 u_outSize;
+uniform vec2 u_center;
+uniform vec2 u_half;
+uniform float u_rot;
+uniform float u_round;
+uniform float u_feather;
+uniform int u_ellipse;
+uniform int u_invert;
+uniform vec4 u_color;
+void main() {
+  vec2 p = v_uv * u_outSize - 0.5 * u_outSize - u_center;
+  float c = cos(u_rot);
+  float s = sin(u_rot);
+  vec2 q = vec2(c * p.x + s * p.y, -s * p.x + c * p.y);
+  float d;
+  if (u_ellipse == 1) {
+    vec2 h = max(u_half, vec2(1e-3));
+    float k = length(q / h);
+    vec2 g = q / (h * h) / max(k, 1e-5);
+    d = (k - 1.0) / max(length(g), 1e-5);
+  } else {
+    vec2 e = abs(q) - (u_half - vec2(u_round));
+    d = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - u_round;
+  }
+  float a = 1.0 - smoothstep(-0.5 * u_feather - 0.75, 0.5 * u_feather + 0.75, d);
+  if (u_invert == 1) a = 1.0 - a;
+  o = vec4(u_color.rgb * u_color.a, u_color.a) * a;
+}`;
+
+/**
+ * Composite page masks. The mask value is the mask image's alpha or brightness (premultiplied,
+ * so transparent counts as black), optionally inverted. Mode 0 writes the value to every
+ * channel (for a merge's mask); mode 1 multiplies the image by it (Matte node).
+ */
+export const FS_COMP_MASK = `#version 300 es
+${COMMON}
+uniform sampler2D u_src;
+uniform sampler2D u_mask;
+uniform int u_channel;
+uniform int u_invert;
+uniform int u_mode;
+void main() {
+  vec4 m = texture(u_mask, v_uv);
+  float v = clamp(u_channel == 1 ? luma(m.rgb) : m.a, 0.0, 1.0);
+  if (u_invert == 1) v = 1.0 - v;
+  o = u_mode == 0 ? vec4(v, v, v, 1.0) : texture(u_src, v_uv) * v;
+}`;

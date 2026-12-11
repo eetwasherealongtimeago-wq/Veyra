@@ -6,7 +6,7 @@ import { uid } from './ids';
 import type { Effect, Param } from './model';
 
 /** `data` holds analysis results: never shown as a control, never animated. */
-export type ParamKind = 'number' | 'angle' | 'percent' | 'color' | 'bool' | 'enum' | 'point' | 'data';
+export type ParamKind = 'number' | 'angle' | 'percent' | 'color' | 'bool' | 'enum' | 'point' | 'data' | 'text';
 
 export interface ParamSpec {
   key: string;

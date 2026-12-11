@@ -1,44 +1,25 @@
 /** Color: serial grade nodes with wheels, primaries, curves, qualifier, window and LUT. */
 import { useEffect, useRef, useState } from 'react';
 import type { Draft } from 'immer';
-import type { Clip, CurvePoint, GradeNode, RGBY, Sequence } from '@core/model';
+import type { Clip, CurvePoint, GradeNode, RGBY } from '@core/model';
 import { defaultGradeNode } from '@core/factory';
 import { sampleCurve } from '@core/curves';
-import { clipEnd, clipsAt } from '@core/timeline';
+import { clipEnd } from '@core/timeline';
 import { trackedFrames } from '@core/tracking';
 import { actSeq, useProject, useSequence } from '../state/project';
 import { frameAt } from '../services/tracker';
 import { useEditor, toast } from '../state/editor';
+import { useFocusClip } from '../state/focus';
 import { viewerEngine } from './Viewer';
 import { baseName } from '../services/media';
 import { Button, Checkbox, IconButton, NumberField, Segmented, Select, Slider, cx, contextMenu } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 
-/**
- * The clip being graded is the one you are looking at: a selected clip under the
- * playhead, else the top visible clip under the playhead, else a selected video clip.
- */
-function useGradeClip(seq: Sequence | null): Clip | null {
-  const sel = useEditor((s) => s.selection);
-  const playhead = useEditor((s) => s.playhead);
-  if (!seq) return null;
-  const selected = sel.map((id) => seq.clips[id]).filter((c): c is Clip => !!c?.video);
-  const underPlayhead = selected.find((c) => c.start <= playhead && playhead < c.start + c.duration);
-  if (underPlayhead) return underPlayhead;
-  for (let i = seq.videoTracks.length - 1; i >= 0; i--) {
-    const t = seq.videoTracks[i];
-    if (t.muted) continue;
-    const c = clipsAt(seq, playhead, [t.id]).find((x) => x.video && x.enabled);
-    if (c) return c;
-  }
-  return selected[0] ?? null;
-}
-
 let gradeClipboard: GradeNode[] | null = null;
 
 export function ColorPanel() {
   const seq = useSequence();
-  const clip = useGradeClip(seq);
+  const clip = useFocusClip(seq);
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(false);
   const nodes = clip?.video?.grade.nodes ?? [];
