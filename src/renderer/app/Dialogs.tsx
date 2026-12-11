@@ -24,6 +24,7 @@ import logo from '../assets/logo.svg';
 
 const UpscaleDialog = lazy(() => import('../photo/AiDialogs').then((m) => ({ default: m.UpscaleDialog })));
 const RawDialog = lazy(() => import('../photo/RawDialog').then((m) => ({ default: m.RawDialog })));
+const ReframeDialog = lazy(() => import('./ReframeDialog').then((m) => ({ default: m.ReframeDialog })));
 const DuckDialog = lazy(() => import('./DuckDialog').then((m) => ({ default: m.DuckDialog })));
 const PauseDialog = lazy(() => import('./PauseDialog').then((m) => ({ default: m.PauseDialog })));
 const SceneDialog = lazy(() => import('./SceneDialog').then((m) => ({ default: m.SceneDialog })));
@@ -74,6 +75,12 @@ export function Dialogs() {
       return (
         <Suspense fallback={null}>
           <RawDialog path={d.path} mode={d.mode} close={close} />
+        </Suspense>
+      );
+    case 'reframe':
+      return (
+        <Suspense fallback={null}>
+          <ReframeDialog seqId={d.seqId} clipIds={d.clipIds} close={close} />
         </Suspense>
       );
     case 'duck':

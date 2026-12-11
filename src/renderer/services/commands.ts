@@ -15,6 +15,7 @@ import { canEditImageInPhoto, canReturnToVideo, editFrameInPhoto, editImageInPho
 import { openSceneDialog } from './scenes';
 import { openPauseDialog } from './pauses';
 import { openDuckDialog } from './duck';
+import { openReframeClips, openReframeSequence } from './reframe';
 import type { MenuItemSpec } from '@shared/ipc';
 import { PHOTO_COMMANDS, clearOrDeleteLayer } from '../photo/commands';
 
@@ -133,6 +134,8 @@ export const COMMANDS: Command[] = [
   { id: 'mark.marker', label: 'Add marker', group: 'Mark', keys: ['M'], run: E.addMarker },
   { id: 'mark.matchFrame', label: 'Match frame', group: 'Mark', keys: ['F'], run: E.matchFrame },
   // Between video and photo mode, without exporting
+  { id: 'clip.reframe', label: 'Smart reframe…', group: 'Clip', run: () => openReframeClips(), enabled: hasSeq },
+  { id: 'seq.reframe', label: 'Reframe for another shape…', group: 'Sequence', run: () => openReframeSequence(), enabled: hasSeq },
   { id: 'audio.duck', label: 'Duck music under speech…', group: 'Clip', run: () => openDuckDialog(), enabled: hasSeq },
   { id: 'clip.removePauses', label: 'Remove pauses…', group: 'Clip', run: () => openPauseDialog(), enabled: hasSeq },
   { id: 'clip.detectScenes', label: 'Detect scenes…', group: 'Clip', run: () => openSceneDialog(), enabled: hasSeq },
@@ -362,8 +365,8 @@ export const menusFor = (mode: Mode = currentMode()): Menu[] => (mode === 'photo
 export const MENUS: Menu[] = [
   { label: 'File', items: ['file.new', 'file.open', 'file.projects', 'file.close', '-', 'file.save', 'file.saveAs', 'file.history', '-', 'file.import', 'file.importFolder', 'file.relink', '-', 'file.export', 'file.share', '-', 'file.reveal', 'app.settings'] },
   { label: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInsert', 'edit.delete', 'edit.rippleDelete', '-', 'edit.selectAll', 'edit.deselect', '-', 'edit.split', 'edit.splitAll', 'edit.rippleStart', 'edit.rippleEnd', 'edit.link', 'edit.enable'] },
-  { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'media.transcribe', 'clip.detectScenes', 'clip.removePauses', 'audio.duck', '-', 'clip.frameToPhoto', 'clip.imageToPhoto', '-', 'mark.matchFrame'] },
-  { label: 'Sequence', items: ['seq.new', 'seq.settings', '-', 'seq.addVideo', 'seq.addAudio', '-', 'seq.captions', 'seq.exportCaptions', '-', 'mark.in', 'mark.out', 'mark.clip', 'mark.clear', 'mark.marker', '-', 'tl.snap', 'tl.linked', 'tl.zoomIn', 'tl.zoomOut', 'tl.zoomFit'] },
+  { label: 'Clip', items: ['edit.insert', 'edit.overwrite', 'edit.append', '-', 'edit.lift', 'edit.extract', '-', 'edit.transition', '-', 'edit.title', 'edit.colorMatte', 'edit.adjustment', '-', 'media.transcribe', 'clip.detectScenes', 'clip.removePauses', 'audio.duck', 'clip.reframe', '-', 'clip.frameToPhoto', 'clip.imageToPhoto', '-', 'mark.matchFrame'] },
+  { label: 'Sequence', items: ['seq.new', 'seq.settings', 'seq.reframe', '-', 'seq.addVideo', 'seq.addAudio', '-', 'seq.captions', 'seq.exportCaptions', '-', 'mark.in', 'mark.out', 'mark.clip', 'mark.clear', 'mark.marker', '-', 'tl.snap', 'tl.linked', 'tl.zoomIn', 'tl.zoomOut', 'tl.zoomFit'] },
   { label: 'Playback', items: ['play.toggle', 'play.forward', 'play.reverse', 'play.stop', '-', 'play.prevFrame', 'play.nextFrame', 'play.prevEdit', 'play.nextEdit', 'play.start', 'play.end', '-', 'play.loop', 'play.inOut'] },
   { label: 'View', items: ['layout.edit', 'layout.composite', 'layout.color', 'layout.audio', 'layout.deliver', '-', 'view.scopes', 'view.palette', 'view.fullscreen'] },
   { label: 'Help', items: ['view.shortcuts', 'app.checkUpdates', 'app.about'] },

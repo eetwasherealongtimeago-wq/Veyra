@@ -11,6 +11,8 @@ import { CanvasSink } from 'mediabunny';
 import type { AiTask, FromAiWorker, Img, Mask, ToAiWorker, Word } from './protocol';
 import { openInput } from '../decode/inputs';
 import { buildMaskFile, deflate, packMaskFrame, unrotate } from '@core/maskfile';
+import { boxOf, type SubjectBox } from '@core/reframe';
+
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -171,6 +173,47 @@ async function matteVideo(job: Extract<AiTask, { task: 'matteVideo' }>, progress
     progress(i / job.count, `${i} of ${job.count} frames`);
   }
   return { file: buildMaskFile({ width: cw, height: ch, fps: job.fps, first: job.first, filter: 1 }, frames), width: cw, height: ch };
+}
+
+/** The subject on sampled frames of a video, upright as it plays, for smart reframe. */
+async function subjectBoxes(job: Extract<AiTask, { task: 'subjectBoxes' }>, progress: (p: number, label?: string) => void) {
+  const track = await openInput(job.path).video;
+  if (!track) throw new Error('This clip has no video track to analyze');
+  if (!(await track.canDecode())) throw new Error("This clip's video can't be decoded here. Create optimized media for it first");
+  const W = await track.getDisplayWidth();
+  const H = await track.getDisplayHeight();
+  // Where the subject is needs far less detail than a matte: MODNet runs at 256 pixels on the
+  // short side here (its processor would use 512, four times the work).
+  const small = job.model === 'modnet';
+  const k = small ? 256 / Math.min(W, H) : Math.min(1, job.maxSide / Math.max(W, H));
+  const w = small ? Math.max(32, Math.round((W * k) / 32) * 32) : Math.max(2, Math.round(W * k));
+  const h = small ? Math.max(32, Math.round((H * k) / 32) * 32) : Math.max(2, Math.round(H * k));
+  const sink = new CanvasSink(track, { width: w, height: h, fit: 'fill', poolSize: 1 } as never);
+  const net = small ? await hfModel('modnet') : null;
+  const boxes: (SubjectBox | null)[] = [];
+  for await (const wc of sink.canvasesAtTimestamps(job.times)) {
+    if (!wc) boxes.push(null);
+    else {
+      const px = (wc.canvas as OffscreenCanvas).getContext('2d')!.getImageData(0, 0, w, h).data;
+      let mask: Uint8Array;
+      if (net) {
+        // MODNet's own normalization: RGB to -1..1, planar.
+        const n = w * h;
+        const chw = new Float32Array(3 * n);
+        for (let i = 0; i < n; i++) {
+          chw[i] = px[i * 4] / 127.5 - 1;
+          chw[n + i] = px[i * 4 + 1] / 127.5 - 1;
+          chw[2 * n + i] = px[i * 4 + 2] / 127.5 - 1;
+        }
+        const session = (net.model as unknown as { sessions: Record<string, ort.InferenceSession> }).sessions.model;
+        const out = (await net.model({ [session.inputNames[0]]: new Tensor('float32', chw, [1, 3, h, w]) })) as Record<string, Tensor>;
+        mask = (await tensorToMask(out[session.outputNames[0]] ?? Object.values(out)[0], w, h, false)).data;
+      } else mask = (await segment({ task: 'segment', model: job.model, image: { data: px, width: w, height: h } })).data;
+      boxes.push(boxOf(mask, w, h));
+    }
+    progress(boxes.length / job.times.length, `${boxes.length} of ${job.times.length} frames`);
+  }
+  return { boxes };
 }
 
 let sam: { key: string; embeddings: Record<string, Tensor>; inputs: { original_sizes: [number, number][]; reshaped_input_sizes: [number, number][] } } | null = null;
@@ -423,6 +466,8 @@ async function run(id: number, job: AiTask) {
       return transcribe(job, progress);
     case 'matteVideo':
       return matteVideo(job, progress);
+    case 'subjectBoxes':
+      return subjectBoxes(job, progress);
   }
 }
 

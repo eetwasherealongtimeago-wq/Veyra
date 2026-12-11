@@ -714,6 +714,7 @@ function TimelineBody({ seq }: { seq: Sequence }) {
         { label: 'Show file', disabled: !c.mediaId, run: () => c.mediaId && window.veyra.app.showItemInFolder(store.state.media[c.mediaId].path) },
         { separator: true },
         ...(c.mediaId && store.state.media[c.mediaId]?.kind === 'video' && hit.row.track.kind === 'video' ? [{ label: 'Detect scenes…', run: () => openSceneDialog({ kind: 'clip', seqId: store.state.activeSequenceId!, clipId: c.id }) }] : []),
+        ...(hit.row.track.kind === 'video' && c.mediaId && store.state.media[c.mediaId]?.kind === 'video' ? [{ label: 'Smart reframe…', run: () => runCommand('clip.reframe') }] : []),
         { label: 'Remove pauses…', run: () => runCommand('clip.removePauses') },
         ...(hit.row.track.kind === 'audio' ? [{ label: 'Duck music under speech…', run: () => runCommand('audio.duck') }] : []),
         { label: 'Edit frame in photo mode', run: () => runCommand('clip.frameToPhoto') },

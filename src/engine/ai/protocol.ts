@@ -29,7 +29,9 @@ export type AiTask =
   | { task: 'depth'; image: Img }
   | { task: 'transcribe'; model: 'whisper-base' | 'whisper-small' | 'whisper-turbo'; audio: Float32Array; language?: string }
   /** Subject masks for frames first..first+count of a video file (frame numbers at fps), as a mask file. */
-  | { task: 'matteVideo'; model: 'modnet' | 'birefnet-lite'; path: string; fps: number; first: number; count: number; maxSide: number };
+  | { task: 'matteVideo'; model: 'modnet' | 'birefnet-lite'; path: string; fps: number; first: number; count: number; maxSide: number }
+  /** Where the subject is at each time (seconds) of a video file, as seen upright. */
+  | { task: 'subjectBoxes'; model: 'modnet' | 'birefnet-lite'; path: string; times: number[]; maxSide: number };
 
 export interface AiResults {
   segment: Mask;
@@ -40,6 +42,7 @@ export interface AiResults {
   depth: Mask;
   transcribe: { words: Word[]; text: string };
   matteVideo: { file: Uint8Array; width: number; height: number };
+  subjectBoxes: { boxes: (import('@core/reframe').SubjectBox | null)[] };
 }
 
 export interface AiInit {
@@ -66,6 +69,7 @@ export function modelsFor(job: AiTask): AiModelId[] {
     case 'inpaint':
     case 'transcribe':
     case 'matteVideo':
+    case 'subjectBoxes':
       return [job.model];
     case 'samEmbed':
     case 'samMask':

@@ -771,3 +771,6 @@
 .duck-track-name { color: var(--text); }
 .duck-track-clips { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .duck-row { justify-content: space-between; width: 100%; }
+.reframe-dlg .scenes-busy { padding: 14px 0 0 142px; }
+.reframe-dlg .form[inert] { opacity: 0.55; }
+.reframe-dlg .modal-body > .form-error { margin: 12px 0 0 142px; }

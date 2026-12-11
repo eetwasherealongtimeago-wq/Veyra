@@ -149,6 +149,8 @@ export interface RunOptions {
   onProgress?: (p: number, label?: string) => void;
   /** Skip re-reading which models are installed when the last status says they all are. */
   cachedStatus?: boolean;
+  /** Stops the job, as Cancel in the status bar does (the result is null). */
+  signal?: AbortSignal;
 }
 
 /** Run an AI job. Rejects with a readable error; resolves null if the user declined a download or cancelled. */
@@ -160,20 +162,17 @@ export async function runAi<T extends AiTask>(job: T, opts: RunOptions): Promise
   const id = nextId++;
   const jobId = opts.label ? `ai-${id}` : null;
   let cancelled = false;
-  if (jobId)
-    upsertJob({
-      id: jobId,
-      label: opts.label!,
-      progress: -1,
-      state: 'running',
-      cancel: () => {
-        cancelled = true;
-        // Stopping the worker is the only way to interrupt a running model.
-        for (const q of pending.values()) q.reject(new Error('cancelled'));
-        pending.clear();
-        stopWorker();
-      },
-    });
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    // Stopping the worker is the only way to interrupt a running model.
+    for (const q of pending.values()) q.reject(new Error('cancelled'));
+    pending.clear();
+    stopWorker();
+  };
+  if (opts.signal?.aborted) return null;
+  opts.signal?.addEventListener('abort', cancel, { once: true });
+  if (jobId) upsertJob({ id: jobId, label: opts.label!, progress: -1, state: 'running', cancel });
   try {
     const transfer: Transferable[] = [];
     const result = await new Promise<unknown>((resolve, reject) => {
@@ -204,6 +203,8 @@ export async function runAi<T extends AiTask>(job: T, opts: RunOptions): Promise
     }
     if (jobId) upsertJob({ id: jobId, state: 'error', detail: err.message });
     throw err;
+  } finally {
+    opts.signal?.removeEventListener('abort', cancel);
   }
 }
 

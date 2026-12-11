@@ -54,6 +54,7 @@ export type Dialog =
   | { kind: 'scenes'; target: import('../services/scenes').SceneTarget }
   | { kind: 'pauses'; seqId: string }
   | { kind: 'duck'; seqId: string }
+  | { kind: 'reframe'; seqId: string; clipIds?: string[] }
   | { kind: 'projects' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }
