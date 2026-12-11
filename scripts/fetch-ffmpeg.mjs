@@ -49,10 +49,31 @@ async function json(url) {
   return r.json();
 }
 
-const rel = await json(`https://api.github.com/repos/${src.repo}/releases/${src.tag === 'latest' ? 'latest' : `tags/${src.tag}`}`);
 const re = new RegExp(src.asset);
-const asset = rel.assets.find((a) => re.test(a.name));
-if (!asset) throw new Error(`No asset matching /${src.asset}/ in ${src.repo} ${rel.tag_name}`);
+const isSums = (a, name) => a.name === `${name}.sha256` || a.name === `${name}.sha256sum` || /^(checksums\.sha256|sha256sums(\.txt)?)$/i.test(a.name);
+let rel;
+let asset;
+if (src.tag === 'latest') {
+  // A rolling builder publishes a new release every day and uploads its files over a while
+  // after creating it, so the newest release can still be missing the archive or its
+  // checksum. Use the newest release that has both.
+  const recent = await json(`https://api.github.com/repos/${src.repo}/releases?per_page=10`);
+  for (const r of recent) {
+    if (r.draft) continue;
+    const a = r.assets.find((x) => re.test(x.name) && (x.state ?? 'uploaded') === 'uploaded');
+    if (a && r.assets.some((x) => isSums(x, a.name))) {
+      rel = r;
+      asset = a;
+      break;
+    }
+    console.log(`${src.repo} ${r.tag_name} has no complete ${target} build yet; trying an earlier release`);
+  }
+  if (!asset) throw new Error(`None of the 10 newest ${src.repo} releases has an asset matching /${src.asset}/ with its checksum`);
+} else {
+  rel = await json(`https://api.github.com/repos/${src.repo}/releases/tags/${src.tag}`);
+  asset = rel.assets.find((a) => re.test(a.name));
+  if (!asset) throw new Error(`No asset matching /${src.asset}/ in ${src.repo} ${rel.tag_name}`);
+}
 console.log(`Downloading ${asset.name} from ${src.repo} ${rel.tag_name} (${(asset.size / 1048576).toFixed(0)} MB)`);
 
 const work = join(tmpdir(), `veyra-ffmpeg-${process.pid}`);
@@ -68,7 +89,7 @@ if (src.sha256 && src.sha256 !== sha) throw new Error(`Checksum mismatch for ${a
 if (!src.sha256) {
   // Rolling releases (BtbN's "latest" is rebuilt daily) can't be pinned; check the
   // download against the checksum file the builder publishes with the release instead.
-  const sums = rel.assets.find((a) => a.name === `${asset.name}.sha256` || a.name === `${asset.name}.sha256sum` || /^(checksums\.sha256|sha256sums(\.txt)?)$/i.test(a.name));
+  const sums = rel.assets.find((a) => isSums(a, asset.name));
   if (!sums) throw new Error(`${src.repo} ${rel.tag_name} publishes no checksum for ${asset.name}; pin "sha256" in scripts/ffmpeg-sources.json`);
   const text = await (await fetch(sums.browser_download_url, { headers: { 'user-agent': 'veyra-build' } })).text();
   const line = text.split(/\r?\n/).find((l) => l.trim().endsWith(asset.name) || /^[0-9a-f]{64}\s*$/i.test(l.trim()));
