@@ -55,6 +55,10 @@ export interface WorkerStats {
   scale: number;
   layers: number;
   playing: boolean;
+  /** Timeline times of recent frames shown while playing with a clip's picture missing or from elsewhere in it. */
+  missedAt: Time[];
+  /** Timeline times of recent frames not shown for that reason (the last good frame stayed up). */
+  heldAt: Time[];
 }
 
 export type FromWorker =

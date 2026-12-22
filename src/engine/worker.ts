@@ -35,6 +35,10 @@ let compView: { clipId: string | null; nodeId: string | null } = { clipId: null,
 // stats
 let framesShown = 0;
 let dropped = 0;
+let missedAt: Time[] = [];
+let heldAt: Time[] = [];
+/** When playback last showed a frame whose every clip had its own picture. */
+let lastGoodAt = 0;
 let statsAt = performance.now();
 let lastRenderMs = 0;
 
@@ -52,7 +56,9 @@ function currentSeq(): Sequence | null {
 
 function currentTime(): Time {
   if (!playing) return pausedT;
-  return Math.round(t0 + (now() - epoch) * rate * (FLICKS / 1000));
+  // The epoch is when the first sound is heard, a little after play is pressed: until then
+  // hold the start frame rather than run the clock backwards to frames before it.
+  return Math.round(t0 + Math.max(0, now() - epoch) * rate * (FLICKS / 1000));
 }
 
 function renderScale(seq: Sequence): number {
@@ -91,7 +97,7 @@ function frame() {
   const tf = Math.round(fi * frameDuration(seq.settings.frameRate));
   const start = performance.now();
   renderer.playing = playing;
-  renderer.stats = { missingFrames: 0, layers: 0 };
+  renderer.stats = { missingFrames: 0, wrongFrames: 0, layers: 0 };
   const scale = renderScale(seq);
   // The Composite page shows a node's own image while one is picked and its clip is under the playhead.
   const viewClip = compView.clipId ? seq.clips[compView.clipId] : undefined;
@@ -107,6 +113,19 @@ function frame() {
       tgt = m;
     }
   }
+  // While playing, a frame where a clip has no picture yet, or one from elsewhere in it (its
+  // decoder is still seeking after a stall or a jump), would flash black or a wrong image: keep
+  // showing the last good frame instead, for up to 0.3 s, and draw again when frames arrive.
+  const wrong = playing && renderer.stats.wrongFrames > 0;
+  if (wrong && performance.now() - lastGoodAt < 300) {
+    if (heldAt[heldAt.length - 1] !== tf) heldAt = [...heldAt.slice(-119), tf];
+    renderer.releaseTarget(tgt);
+    lastRenderMs = performance.now() - start;
+    dirty = true;
+    return;
+  }
+  if (!wrong) lastGoodAt = performance.now();
+  else if (missedAt[missedAt.length - 1] !== tf) missedAt = [...missedAt.slice(-119), tf];
   const rect = renderer.present(tgt, nodeView ? { ...view, checker: true } : view, seq.settings.width, seq.settings.height);
   post({ type: 'frameRect', rect });
   if (scopeKinds.length && (!playing || performance.now() - lastScopeAt > 90)) {
@@ -142,7 +161,7 @@ function loop() {
     const fps = (framesShown * 1000) / (n - statsAt);
     post({
       type: 'stats',
-      stats: { t: currentTime(), fps, dropped, renderMs: lastRenderMs, scale: currentSeq() ? renderScale(currentSeq()!) : 1, layers: renderer?.stats.layers ?? 0, playing },
+      stats: { t: currentTime(), fps, dropped, renderMs: lastRenderMs, scale: currentSeq() ? renderScale(currentSeq()!) : 1, layers: renderer?.stats.layers ?? 0, playing, missedAt, heldAt },
     });
     framesShown = 0;
     statsAt = n;
@@ -287,6 +306,9 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
         epoch = msg.epoch;
         lastFrameIndex = -1;
         dropped = 0;
+        missedAt = [];
+        heldAt = [];
+        lastGoodAt = performance.now();
         autoScale = 1;
         invalidate();
         break;

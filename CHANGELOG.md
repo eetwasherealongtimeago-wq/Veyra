@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Transitions no longer flash black or show a frame from elsewhere in the incoming clip when they start playing. The incoming clip is now ready before the transition reaches it, and if a clip's picture isn't ready during playback (after a stall or a jump), the viewer keeps the last good frame for a moment instead of showing black or a wrong frame.
+- Pressing play no longer steps back a couple of frames before the playhead first.
+
 ## 0.3.0
 
 - AI features that run on this computer, without an account or a subscription. Models download only when a feature first needs one (or from Settings, AI), from pinned Hugging Face files checked by SHA-256, into one folder that video and photo mode share. Settings, AI shows what each model is for, its size, the storage used, the processor in use (a real GPU through WebGPU, otherwise the CPU), and downloads, deletes and cache cleanup. Models load when used and are unloaded after a few idle minutes.

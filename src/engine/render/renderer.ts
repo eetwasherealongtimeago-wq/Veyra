@@ -40,7 +40,10 @@ export interface ViewParams {
 }
 
 export interface RenderStats {
+  /** Video layers drawn with a frame that isn't the exact one (late, stale or none). */
   missingFrames: number;
+  /** Of those, layers with no picture at all or one from elsewhere in the clip (over 0.25 s off). */
+  wrongFrames: number;
   layers: number;
 }
 
@@ -93,7 +96,7 @@ export class Renderer {
   preferProxies = true;
   /** Called when asynchronous resources (frames, stills, LUTs) arrive. */
   onInvalidate: () => void = () => {};
-  stats: RenderStats = { missingFrames: 0, layers: 0 };
+  stats: RenderStats = { missingFrames: 0, wrongFrames: 0, layers: 0 };
   private offline = new Set<string>();
   onOffline: (mediaId: string) => void = () => {};
 
@@ -597,9 +600,13 @@ export class Renderer {
           const f = reader?.frameAt(srcT, this.playing) ?? null;
           if (f) {
             if (srcT < f.start - 0.05 || srcT >= f.end + 0.05) this.stats.missingFrames++;
+            if (srcT < f.start - 0.25 || srcT >= f.end + 0.25) this.stats.wrongFrames++;
             const st = this.uploadFrame(clip.id, f);
             tgt = this.importTex(st, w, h, sourceColor(m.video));
-          } else this.stats.missingFrames++;
+          } else {
+            this.stats.missingFrames++;
+            this.stats.wrongFrames++;
+          }
         }
       } else return null;
     } else if (clip.type === 'color') {
@@ -869,9 +876,16 @@ export class Renderer {
           else if (this.offline.has(this.stillPath(m))) tgt = this.offlineSlate(w, h, m.name, scale);
         } else if (this.offline.has(this.mediaPath(m))) tgt = this.offlineSlate(w, h, m.name, scale);
         else {
-          const f = this.getReader(key, m)?.frameAt(this.compMediaTime(clip, node, t, m), this.playing) ?? null;
-          if (f) tgt = this.importTex(this.uploadFrame(key, f), w, h, sourceColor(m.video));
-          else this.stats.missingFrames++;
+          const mt = this.compMediaTime(clip, node, t, m);
+          const f = this.getReader(key, m)?.frameAt(mt, this.playing) ?? null;
+          if (f) {
+            tgt = this.importTex(this.uploadFrame(key, f), w, h, sourceColor(m.video));
+            if (mt < f.start - 0.05 || mt >= f.end + 0.05) this.stats.missingFrames++;
+            if (mt < f.start - 0.25 || mt >= f.end + 0.25) this.stats.wrongFrames++;
+          } else {
+            this.stats.missingFrames++;
+            this.stats.wrongFrames++;
+          }
         }
         if (!tgt) return null;
         const out = this.fitLayer({ tgt, w, h, rotation: m.video?.rotation ?? 0, fitBase: true, extraOpacity: 1, dy: 0, extraScale: 1 }, String(P('fit')), W, H);
@@ -1377,6 +1391,7 @@ export class Renderer {
       transitionsByTrack.set(tr.trackId, list);
     }
     const anySolo = seq.videoTracks.some((tk) => tk.solo);
+    if (depth === 0 && this.playing) this.preroll(seq, t, clipsByTrack, transitionsByTrack, anySolo);
     for (const track of seq.videoTracks) {
       if (track.muted || (anySolo && !track.solo)) continue;
       const clips = clipsByTrack.get(track.id);
@@ -1416,6 +1431,34 @@ export class Renderer {
     }
     void gl;
     return acc;
+  }
+
+  /**
+   * While playing, open and seek the decoder of every video clip that starts showing within the
+   * next 1.5 s, so its first frame is ready when it's needed. A transition shows its incoming
+   * clip before the clip starts; without this its side was empty (black) or showed the frame
+   * the clip was last viewed at, for the frames its decoder took to catch up.
+   */
+  private preroll(seq: Sequence, t: Time, clipsByTrack: Map<string, Clip[]>, transitionsByTrack: Map<string, Transition[]>, anySolo: boolean) {
+    const project = this.project!;
+    const ahead = Math.round(1.5 * FLICKS);
+    for (const track of seq.videoTracks) {
+      if (track.muted || (anySolo && !track.solo)) continue;
+      const shows = new Map<string, Time>();
+      for (const c of clipsByTrack.get(track.id) ?? []) shows.set(c.id, c.start);
+      for (const tr of transitionsByTrack.get(track.id) ?? []) {
+        const r = transitionRange(tr);
+        for (const id of [tr.fromClipId, tr.toClipId]) if (id && shows.has(id)) shows.set(id, Math.min(shows.get(id)!, r.start));
+      }
+      for (const c of clipsByTrack.get(track.id) ?? []) {
+        const from = shows.get(c.id)!;
+        if (from <= t || from > t + ahead || !c.enabled || c.type !== 'media' || !c.mediaId || c.video?.comp?.enabled) continue;
+        const m = project.media[c.mediaId];
+        if (m?.kind !== 'video' || this.offline.has(this.mediaPath(m))) continue;
+        // Asking for the first frame starts the seek and decodes a few frames ahead, then waits.
+        this.getReader(c.id, m)?.frameAt(this.sourceTime(c, from, m), true);
+      }
+    }
   }
 
   private applyAdjustment(acc: Target, clip: Clip, lt: Time, scale: number, t: Time): Target {
